@@ -11,6 +11,7 @@ use App\Models\FoodSales;
 use App\Models\Foodstuff;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\Product;
 use App\Models\ShoppingList;
 use App\Models\User;
 use App\Services\FoodSalesService;
@@ -66,10 +67,10 @@ class KitchenFlowTest extends TestCase
 
         $this->orders = app(OrderService::class);
 
-        $this->waiter = $this->userWith(['orders' => ['view', 'create']], 'Garnet');
+        $this->waiter = $this->userWith(['orders' => ['view', 'create'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create']], 'Garnet');
         $this->bartender = $this->userWith(['orders' => ['view', 'modify']], 'Akua');
         $this->chef = $this->userWith(['kitchen' => ['view', 'create', 'modify']], 'Kofi Chef');
-        $this->manager = $this->userWith(['orders' => ['view', 'create', 'modify'], 'order_debts' => ['view', 'modify'], 'kitchen' => ['view', 'create', 'modify', 'delete'], 'expenses' => ['view', 'create'], 'inventory' => ['view', 'create', 'modify']], 'Boss');
+        $this->manager = $this->userWith(['orders' => ['view', 'create', 'modify'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create'], 'order_debts' => ['view', 'modify'], 'kitchen' => ['view', 'create', 'modify', 'delete'], 'expenses' => ['view', 'create'], 'inventory' => ['view', 'create', 'modify']], 'Boss');
         $this->accountant = $this->userWith(['kitchen' => ['view'], 'expenses' => ['view', 'create']], 'Esi Accountant');
     }
 
@@ -421,6 +422,81 @@ class KitchenFlowTest extends TestCase
         $this->assertSame('Tomatoes', $list->items->first()->fresh()->item_name, 'a saved line keeps its own wording');
     }
 
+    public function test_the_chef_switches_food_off_and_waiters_cannot_order_it(): void
+    {
+        $this->actingAs($this->chef);
+
+        Livewire::test(Kitchen::class)
+            ->call('openFoodAvailability')
+            ->assertSeeHtml('data-testid="food-availability-modal"')
+            ->assertSee('Jollof Rice')
+            ->call('toggleFoodAvailability', $this->jollof)
+            ->assertHasNoErrors();
+
+        $this->assertNotNull(Product::find($this->jollof)->sold_out_at);
+        $this->assertDatabaseHas('activity_logs', ['action_type' => 'product_switched_off']);
+
+        // The waiter no longer sees it on the order screen, but the rest of the food is still there.
+        $this->actingAs($this->waiter);
+        Livewire::test(Orders::class)
+            ->call('openTakeOrder')
+            ->assertDontSee('Jollof Rice')
+            ->assertSee('Fried Rice');
+
+        // Switching it back on brings it back for ordering.
+        $this->actingAs($this->chef);
+        Livewire::test(Kitchen::class)->call('toggleFoodAvailability', $this->jollof);
+        $this->assertNull(Product::find($this->jollof)->sold_out_at);
+
+        $this->actingAs($this->waiter);
+        Livewire::test(Orders::class)->call('openTakeOrder')->assertSee('Jollof Rice');
+    }
+
+    public function test_the_kitchen_cannot_switch_a_drink(): void
+    {
+        $this->actingAs($this->chef);
+
+        Livewire::test(Kitchen::class)
+            ->call('openFoodAvailability')
+            ->call('toggleFoodAvailability', $this->beer)
+            ->assertHasErrors('foodAvailability');
+
+        $this->assertNull(Product::find($this->beer)->sold_out_at);
+    }
+
+    public function test_only_the_kitchen_team_can_switch_food(): void
+    {
+        $this->actingAs($this->accountant);
+
+        Livewire::test(Kitchen::class)
+            ->assertDontSeeHtml('data-testid="open-food-availability"')
+            ->call('openFoodAvailability')
+            ->assertForbidden();
+    }
+
+    public function test_the_kitchen_can_verify_food_orders_but_cannot_place_orders(): void
+    {
+        // The chef sees a food order on the kitchen board and verifies it by marking it ready.
+        $this->place([$this->jollof => 1], $this->waiter);
+        $food = FoodOrder::sole();
+
+        $this->actingAs($this->chef);
+        Livewire::test(Kitchen::class)
+            ->assertSeeHtml('data-testid="food-order-pending"')
+            ->call('markReady', $food->id)
+            ->assertSeeHtml('data-testid="food-order-ready"');
+
+        // Kitchen staff hold no right to place (or add) any order.
+        $this->assertFalse($this->chef->hasPermission('create', 'orders'));
+        $this->assertFalse($this->chef->hasPermission('create', 'food_orders'));
+        $this->assertFalse($this->chef->hasPermission('create', 'drink_orders'));
+
+        Livewire::test(Orders::class)
+            ->assertDontSee('TAKE ORDER')
+            ->call('openTakeOrder')
+            ->assertForbidden();
+    }
+
     // ------------------------------------------------------------------ shopping lists
 
     private function stuff(string $name, ?string $unit = 'kg'): Foodstuff
@@ -630,7 +706,7 @@ class KitchenFlowTest extends TestCase
         $this->assertSame('paid', $expense->status);
         $this->assertSame('momo', $expense->payment_method);
         $this->assertSame('Makola', $expense->supplier);
-        $this->assertSame('Esi Accountant', $expense->paid_by);
+        $this->assertSame((string) $this->accountant->id, $expense->paid_by, 'the Spending page looks the payer up by id');
         $this->assertCount(2, $expense->items);
         $this->assertSame('Tomatoes', $expense->items[0]['product_name']);
         $this->assertEquals(30, $expense->items[0]['total_cost']);

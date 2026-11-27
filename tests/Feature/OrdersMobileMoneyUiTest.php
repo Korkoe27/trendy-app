@@ -36,7 +36,7 @@ class OrdersMobileMoneyUiTest extends TestCase
         DB::table('stocks')->insert(['product_id' => $beer, 'total_units' => 100, 'created_at' => now(), 'updated_at' => now()]);
         // A cashier: the seeded Waiter role plus the manager right to close with cash (order_debts -> modify).
         $cashierRole = DB::table('roles')->insertGetId(['name' => 'Cashier', 'created_at' => now(), 'updated_at' => now()]);
-        foreach (['orders' => [true, true, false], 'order_debts' => [true, false, true]] as $module => [$view, $create, $modify]) {
+        foreach (['orders' => [true, true, false], 'drink_orders' => [true, true, false], 'food_orders' => [true, true, false], 'order_debts' => [true, false, true]] as $module => [$view, $create, $modify]) {
             DB::table('permissions')->insert([
                 'role_id' => $cashierRole, 'module_id' => DB::table('modules')->where('name', $module)->value('id'),
                 'can_view' => $view, 'can_create' => $create, 'can_modify' => $modify, 'can_delete' => false,

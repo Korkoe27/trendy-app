@@ -18,6 +18,10 @@
             <div class="flex flex-wrap gap-3">
                 <button wire:click="openFoodstuff" data-testid="open-foodstuff"
                     class="px-4 py-2 border border-gray-300 rounded-lg bg-white text-gray-800 font-semibold hover:bg-gray-50">Foodstuff list</button>
+                @if ($canAvailability)
+                    <button wire:click="openFoodAvailability" data-testid="open-food-availability"
+                        class="px-4 py-2 border border-gray-300 rounded-lg bg-white text-gray-800 font-semibold hover:bg-gray-50">Food availability</button>
+                @endif
                 @if ($canCreate)
                     <button wire:click="openList" data-testid="new-shopping-list"
                         class="px-4 py-2 bg-orange-600 text-white rounded-lg font-semibold hover:bg-orange-700">New shopping list</button>
@@ -204,6 +208,45 @@
                         </div>
                     @empty
                         <p class="px-3 py-6 text-center text-sm text-gray-500">No items yet. Add the things the kitchen regularly buys.</p>
+                    @endforelse
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- Food availability: dishes the kitchen has run out of --}}
+    @if ($showFoodAvailability)
+        <div class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4 py-6" role="dialog" aria-modal="true" data-testid="food-availability-modal">
+            <div class="bg-white rounded-lg p-4 sm:p-6 w-full max-w-xl max-h-full flex flex-col">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900">Food availability</h3>
+                        <p class="text-sm text-gray-500">Switch a dish off when the kitchen runs out; it disappears from the order list so waiters cannot order it. Switch it back on when it is available again.</p>
+                    </div>
+                    <button wire:click="closeFoodAvailability" class="px-3 py-1.5 text-sm border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50">Close</button>
+                </div>
+
+                <input type="text" wire:model.live.debounce.250ms="foodAvailabilitySearch" placeholder="Search food"
+                    class="mt-4 w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-400" />
+                @error('foodAvailability') <div class="mt-2 text-sm text-red-600" data-testid="food-availability-error">{{ $message }}</div> @enderror
+
+                <div class="mt-3 overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg">
+                    @forelse ($foodAvailabilityProducts as $product)
+                        @php $off = $product->isSoldOut(); @endphp
+                        <div class="flex items-center justify-between gap-3 px-3 py-2" wire:key="food-avail-{{ $product->id }}" data-testid="food-availability-row">
+                            <div>
+                                <p class="text-sm font-semibold text-gray-900">{{ $product->name }}</p>
+                                <p class="text-xs {{ $off ? 'text-red-600' : 'text-green-700' }}">
+                                    {{ $off ? 'Unavailable' : 'Available' }}{{ $off && $product->sold_out_by_name ? ' · switched off by '.$product->sold_out_by_name : '' }}
+                                </p>
+                            </div>
+                            <button wire:click="toggleFoodAvailability({{ $product->id }})" data-testid="toggle-food"
+                                class="px-3 py-1.5 text-sm font-semibold text-white rounded-lg {{ $off ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700' }}">
+                                {{ $off ? 'Switch on' : 'Switch off' }}
+                            </button>
+                        </div>
+                    @empty
+                        <p class="px-3 py-6 text-center text-sm text-gray-500">No food items to switch.</p>
                     @endforelse
                 </div>
             </div>

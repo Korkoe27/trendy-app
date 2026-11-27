@@ -4,6 +4,7 @@ namespace App\Livewire\Pages;
 
 use App\Models\FoodOrder;
 use App\Models\Foodstuff;
+use App\Models\Product;
 use App\Models\ShoppingList;
 use App\Services\KitchenService;
 use App\Services\OrderService;
@@ -55,6 +56,11 @@ class Kitchen extends Component
     public ?int $boughtListId = null;
 
     public string $paymentMethod = 'cash';
+
+    // Food availability: dishes the kitchen has run out of
+    public bool $showFoodAvailability = false;
+
+    public string $foodAvailabilitySearch = '';
 
     private function allow(string $action): void
     {
@@ -164,6 +170,52 @@ class Kitchen extends Component
 
         $this->cancelEditFoodstuff();
         session()->flash('message', "{$item->name} updated on the foodstuff list.");
+    }
+
+    // ------------------------------------------------------------------ food availability
+
+    public function openFoodAvailability(): void
+    {
+        $this->allow('modify');
+
+        $this->foodAvailabilitySearch = '';
+        $this->resetErrorBag();
+        $this->showFoodAvailability = true;
+    }
+
+    public function closeFoodAvailability(): void
+    {
+        $this->showFoodAvailability = false;
+        $this->resetErrorBag();
+    }
+
+    /** Switch a dish off when the kitchen runs out, or back on when it is available again. */
+    public function toggleFoodAvailability(int $productId, OrderService $orders): void
+    {
+        $this->allow('modify');
+
+        $product = Product::with(['category', 'currentStock'])->findOrFail($productId);
+
+        try {
+            $orders->setAvailability(Auth::user(), $product, $product->isSoldOut());
+        } catch (\DomainException $e) {
+            $this->addError('foodAvailability', $e->getMessage());
+        }
+    }
+
+    /** The food products the kitchen can switch, filtered by the search box. */
+    private function foodAvailabilityList()
+    {
+        $term = mb_strtolower(trim($this->foodAvailabilitySearch));
+
+        return Product::query()
+            ->where('is_active', true)
+            ->with(['category', 'currentStock'])
+            ->orderBy('name')
+            ->get()
+            ->filter(fn (Product $product) => $product->isFood())
+            ->when($term !== '', fn ($rows) => $rows->filter(fn (Product $product) => str_contains(mb_strtolower($product->name), $term)))
+            ->values();
     }
 
     // ------------------------------------------------------------------ shopping lists
@@ -336,11 +388,13 @@ class Kitchen extends Component
             'pastLists' => ShoppingList::whereIn('status', [ShoppingList::STATUS_BOUGHT, ShoppingList::STATUS_CANCELLED])->orderByDesc('id')->limit(8)->get(),
             'foodstuff' => Foodstuff::where('is_active', true)->orderBy('name')->get(),
             'canReady' => Auth::user()->hasPermission('modify', 'kitchen'),
+            'canAvailability' => Auth::user()->hasPermission('modify', 'kitchen'),
+            'foodAvailabilityProducts' => $this->showFoodAvailability ? $this->foodAvailabilityList() : collect(),
             'canCreate' => Auth::user()->hasPermission('create', 'kitchen'),
             'canCancel' => Auth::user()->hasPermission('delete', 'kitchen'),
             'canBuy' => $this->mayBuy(),
             'paymentMethods' => ['cash' => 'Cash', 'momo' => 'Mobile Money', 'bank_transfer' => 'Bank Transfer', 'credit' => 'Credit'],
-            'modalOpen' => $this->showFoodstuff || $this->showListModal || $this->showBoughtModal,
+            'modalOpen' => $this->showFoodstuff || $this->showListModal || $this->showBoughtModal || $this->showFoodAvailability,
         ]);
     }
 }

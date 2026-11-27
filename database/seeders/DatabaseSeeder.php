@@ -29,6 +29,8 @@ class DatabaseSeeder extends Seeder
                 ['name' => 'settings', 'description' => 'Application Settings'],
                 ['name' => 'debt_payments', 'description' => 'Debt Payments'],
                 ['name' => 'orders', 'description' => 'Orders'],
+                ['name' => 'drink_orders', 'description' => 'Order drinks (place orders with drink items)'],
+                ['name' => 'food_orders', 'description' => 'Order food (place orders with food items)'],
                 ['name' => 'order_debts', 'description' => 'Unpaid Tabs / Order Debts'],
                 ['name' => 'coin_requests', 'description' => 'Coin Requests (snooker)'],
             ];
@@ -141,6 +143,17 @@ class DatabaseSeeder extends Seeder
             ]);
 
             // Managers see the order board and may close (settle) any order.
+            foreach (['drink_orders', 'food_orders'] as $ordering) {
+                Permission::create([
+                    'role_id' => $manager->id,
+                    'module_id' => $createdModules[$ordering]->id,
+                    'can_create' => true,
+                    'can_view' => true,
+                    'can_modify' => false,
+                    'can_delete' => false,
+                ]);
+            }
+
             Permission::create([
                 'role_id' => $manager->id,
                 'module_id' => $createdModules['orders']->id,

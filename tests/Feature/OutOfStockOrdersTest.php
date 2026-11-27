@@ -60,6 +60,16 @@ class OutOfStockOrdersTest extends TestCase
             'can_view' => true, 'can_create' => true, 'can_modify' => false, 'can_delete' => false,
             'created_at' => now(), 'updated_at' => now(),
         ]);
+        DB::table('permissions')->insert([
+            'role_id' => $roleId, 'module_id' => DB::table('modules')->where('name', 'drink_orders')->value('id'),
+            'can_view' => true, 'can_create' => true, 'can_modify' => false, 'can_delete' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('permissions')->insert([
+            'role_id' => $roleId, 'module_id' => DB::table('modules')->where('name', 'food_orders')->value('id'),
+            'can_view' => true, 'can_create' => true, 'can_modify' => false, 'can_delete' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
 
         return User::forceCreate([
             'name' => 'Garnet', 'username' => 'garnet'.uniqid(), 'phone' => '+23324'.random_int(1000000, 9999999),

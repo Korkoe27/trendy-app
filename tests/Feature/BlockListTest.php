@@ -61,7 +61,7 @@ class BlockListTest extends TestCase
 
     private function waiter(): User
     {
-        return $this->userIn('Waiter', ['orders' => ['view', 'create']], 'Ama');
+        return $this->userIn('Waiter', ['orders' => ['view', 'create'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create']], 'Ama');
     }
 
     public function test_the_super_admin_can_block_and_unblock_a_number(): void
@@ -105,7 +105,7 @@ class BlockListTest extends TestCase
         BlockedNumber::create(['phone' => '+233241234567']);
 
         foreach ([
-            $this->userIn('Admin', ['orders' => ['view', 'create', 'modify', 'delete']], 'Admin One'),
+            $this->userIn('Admin', ['orders' => ['view', 'create', 'modify', 'delete'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create']], 'Admin One'),
             $this->userIn('Manager', ['orders' => ['view'], 'order_debts' => ['view', 'modify']], 'Manager One'),
             $this->waiter(),
         ] as $user) {

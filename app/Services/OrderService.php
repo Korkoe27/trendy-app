@@ -130,7 +130,7 @@ class OrderService
                 return [$this->place($staff, $customerName, $phone, $items, $notes), false];
             }
 
-            if (! $tab->canBeManagedBy($staff)) {
+            if (! $tab->canAddItemsBy($staff)) {
                 // Waiters only see their own orders, so nothing about the other waiter's tab is revealed.
                 throw new \DomainException('This customer already has an open tab with another waiter, so you cannot add to it here. Ask a manager or an admin to take the order.');
             }
@@ -450,7 +450,7 @@ class OrderService
     /** Editing: managers, the order's waiter, and the bartender while the order is waiting to be prepared. */
     public function assertCanEdit(Order $order, User $staff, string $action = 'change it'): void
     {
-        if (! $order->canBeEditedBy($staff)) {
+        if (! $order->canAddItemsBy($staff)) {
             throw new \DomainException("Only the waiter who took this order, a manager or an admin can {$action}. The bartender can only change an order that is still waiting to be prepared.");
         }
     }
@@ -489,7 +489,7 @@ class OrderService
      * @param  array<int, int>  $items
      * @return list<array{product_id:int, product_name:string, unit_price:float, price_event_id:?int, quantity:int}>
      */
-    private function priceItems(array $items, ?User $staff = null): array
+    private function priceItems(array $items, User $staff): array
     {
         $quantities = [];
 
@@ -506,10 +506,15 @@ class OrderService
             throw new \DomainException('Add at least one item to the order.');
         }
 
-        // A food-only orderer (the bartender) may order kitchen items, but never drinks.
-        $foodOnly = $staff
-            && ! $staff->hasPermission('create', 'orders')
-            && $staff->hasPermission('create', 'food_orders');
+        // Item-type rights are the only thing that decides what may be ordered: food_orders for
+        // food, drink_orders for drinks. orders.create is now just serve/take payment. Checked on
+        // the server for every order and every added item, whatever the screen offered.
+        $canOrderFood = $staff->hasPermission('create', 'food_orders');
+        $canOrderDrinks = $staff->hasPermission('create', 'drink_orders');
+
+        if (! $canOrderFood && ! $canOrderDrinks) {
+            throw new \DomainException('You are not allowed to place orders.');
+        }
 
         $products = Product::whereIn('id', array_keys($quantities))->where('is_active', true)->with(['category', 'currentStock'])->get()->keyBy('id');
 
@@ -525,7 +530,11 @@ class OrderService
                 throw new \DomainException('One of the items is no longer available.');
             }
 
-            if ($foodOnly && ! $product->isFood()) {
+            if ($product->isFood() && ! $canOrderFood) {
+                throw new \DomainException('You can only order drinks here.');
+            }
+
+            if (! $product->isFood() && ! $canOrderDrinks) {
                 throw new \DomainException('You can only order food here. Drinks are ordered by the waiters.');
             }
 
@@ -552,18 +561,27 @@ class OrderService
     }
 
     /**
-     * The bar (or a manager) switches a product off when it runs out during service, and back on
-     * when it returns. A drink with no stock figure cannot be switched on: restock it first.
+     * Switch a product off when it runs out during service, and back on when it returns. The
+     * kitchen (kitchen.modify) switches food; the bar/managers (who see all orders) handle drinks
+     * and may switch anything. A drink with no stock figure cannot be switched on: restock it first.
      *
      * @throws \DomainException
      */
     public function setAvailability(User $by, Product $product, bool $available): Product
     {
-        if (! Order::seesAll($by)) {
-            throw new \DomainException('Only the bar or a manager can switch products on or off.');
-        }
-
         $product->loadMissing(['category', 'currentStock']);
+
+        $isFood = $product->isFood();
+
+        $allowed = $isFood
+            ? ($by->hasPermission('modify', 'kitchen') || Order::seesAll($by))
+            : Order::seesAll($by);
+
+        if (! $allowed) {
+            throw new \DomainException($isFood
+                ? 'Only the kitchen or a manager can switch food on or off.'
+                : 'Only the bar or a manager can switch products on or off.');
+        }
 
         if ($available && $product->isOutOfStock()) {
             throw new \DomainException("{$product->name} has no stock. Restock it on the Stocks page first.");

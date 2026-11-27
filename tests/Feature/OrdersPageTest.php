@@ -56,7 +56,7 @@ class OrdersPageTest extends TestCase
     private function waiter(): User
     {
         // Can close with cash (order_debts -> modify); the cash-less waiter is covered in OrderCloseRightsTest.
-        return $this->userWith(['orders' => ['view', 'create'], 'order_debts' => ['view', 'modify']], 'Garnet');
+        return $this->userWith(['orders' => ['view', 'create'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create'], 'order_debts' => ['view', 'modify']], 'Garnet');
     }
 
     private function bartender(): User
@@ -195,12 +195,15 @@ class OrdersPageTest extends TestCase
         $this->assertTrue($waiter->hasPermission('view', 'orders'));
         $this->assertTrue($waiter->hasPermission('create', 'orders'));
         $this->assertFalse($waiter->hasPermission('modify', 'orders'));
+        $this->assertTrue($waiter->hasPermission('create', 'drink_orders'), 'waiters may order drinks');
+        $this->assertTrue($waiter->hasPermission('create', 'food_orders'), 'waiters may order food');
         $this->assertTrue($waiter->hasPermission('view', 'order_debts'));
 
         $this->assertTrue($bartender->hasPermission('view', 'orders'));
         $this->assertTrue($bartender->hasPermission('modify', 'orders'));
         $this->assertFalse($bartender->hasPermission('create', 'orders'));
         $this->assertTrue($bartender->hasPermission('create', 'food_orders'), 'the bartender may place food orders');
+        $this->assertFalse($bartender->hasPermission('create', 'drink_orders'), 'the bartender may not order drinks');
         $this->assertFalse($bartender->hasPermission('view', 'order_debts'));
     }
 
@@ -333,7 +336,7 @@ class OrdersPageTest extends TestCase
         Livewire::test(Orders::class)->assertSee('TAKE ORDER')->assertSee('Edit')->assertDontSee('Order Ready');
 
         $this->actingAs($this->bartender());
-        Livewire::test(Orders::class)->assertSee('TAKE FOOD ORDER')->assertDontSee('TAKE ORDER')->assertSee('Order Ready');
+        Livewire::test(Orders::class)->assertSee('TAKE ORDER')->assertSee('Order Ready');
     }
 
     public function test_placing_requires_customer_details_and_items(): void
@@ -452,7 +455,7 @@ class OrdersPageTest extends TestCase
 
     public function test_cancelling_needs_a_reason_and_moves_the_order_to_history(): void
     {
-        $manager = $this->userWith(['orders' => ['view', 'create', 'modify', 'delete']], 'Manager');
+        $manager = $this->userWith(['orders' => ['view', 'create', 'modify', 'delete'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create']], 'Manager');
         $order = $this->order($manager);
         $this->actingAs($manager);
 

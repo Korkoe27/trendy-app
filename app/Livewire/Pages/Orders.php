@@ -119,20 +119,22 @@ class Orders extends Component
         return (bool) Auth::user()?->hasPermission('modify', 'order_debts');
     }
 
-    /** May place orders at all: waiters (orders.create) or the bartender (food_orders.create). */
-    private function canOrder(): bool
+    /** May place an order containing food (kitchen items). */
+    private function canOrderFood(): bool
     {
-        $user = Auth::user();
-
-        return (bool) ($user?->hasPermission('create', 'orders') || $user?->hasPermission('create', 'food_orders'));
+        return (bool) Auth::user()?->hasPermission('create', 'food_orders');
     }
 
-    /** The bartender may only place food orders (kitchen items); drinks are ordered by the waiters. */
-    private function canOrderFoodOnly(): bool
+    /** May place an order containing drinks (bar items). The bartender deliberately cannot. */
+    private function canOrderDrinks(): bool
     {
-        $user = Auth::user();
+        return (bool) Auth::user()?->hasPermission('create', 'drink_orders');
+    }
 
-        return ! $user?->hasPermission('create', 'orders') && (bool) $user?->hasPermission('create', 'food_orders');
+    /** May open the order form at all: if any kind of item can be ordered. */
+    private function canOrder(): bool
+    {
+        return $this->canOrderFood() || $this->canOrderDrinks();
     }
 
     /** An order this user is allowed to see, or 403 (a waiter never reaches another waiter's order). */
@@ -160,7 +162,7 @@ class Orders extends Component
     {
         $order = $this->visibleOrder($orderId);
 
-        abort_unless($order->canBeEditedBy(Auth::user()), 403);
+        abort_unless($order->canAddItemsBy(Auth::user()), 403);
 
         return $order;
     }
@@ -261,17 +263,26 @@ class Orders extends Component
 
     public function addToCart(int $productId): void
     {
-        // Managers may add to someone else's order without being able to take new ones; saving re-checks.
-        abort_unless(Auth::user()?->hasPermission('create', 'orders') || Auth::user()?->hasPermission('modify', 'orders') || $this->canSettleAny(), 403);
+        // Whoever may order something, or edit an order (the bartender, managers); saving re-checks every item.
+        abort_unless($this->canOrder() || Auth::user()?->hasPermission('modify', 'orders') || $this->canSettleAny(), 403);
 
         $product = Product::with(['category', 'currentStock'])->find($productId);
 
-        // The bartender may order food from the kitchen, but drinks are ordered by the waiters.
-        if ($product && $this->canOrderFoodOnly() && ! $product->isFood()) {
-            unset($this->cart[$productId]);
-            $this->addError('cart', 'You can only order food. Drinks are added by the waiters.');
+        // Drinks need the drink_orders right; the bartender (who is already at the bar) does not have it.
+        if ($product) {
+            if ($product->isFood() && ! $this->canOrderFood()) {
+                unset($this->cart[$productId]);
+                $this->addError('cart', 'You can only order drinks here.');
 
-            return;
+                return;
+            }
+
+            if (! $product->isFood() && ! $this->canOrderDrinks()) {
+                unset($this->cart[$productId]);
+                $this->addError('cart', 'You can only order food. Drinks are ordered by the waiters.');
+
+                return;
+            }
         }
 
         if ($product?->isUnavailable()) {
@@ -614,7 +625,7 @@ class Orders extends Component
                 ->orderBy('name')
                 ->get()
                 ->reject(fn (Product $product) => $product->isUnavailable())
-                ->when($this->canOrderFoodOnly(), fn ($rows) => $rows->filter(fn (Product $product) => $product->isFood()));
+                ->filter(fn (Product $product) => $product->isFood() ? $this->canOrderFood() : $this->canOrderDrinks());
 
             $categories = $orderable->pluck('category')->filter()->unique('id')->sortBy('name')->values();
 
@@ -664,7 +675,8 @@ class Orders extends Component
             'momoEnabled' => $momo->available(),
             'momoSwitchedOn' => $momo->enabled(),
             'canOrder' => $this->canOrder(),
-            'canOrderFoodOnly' => $this->canOrderFoodOnly(),
+            'canOrderFood' => $this->canOrderFood(),
+            'canOrderDrinks' => $this->canOrderDrinks(),
             'canCreateOrders' => Auth::user()->hasPermission('create', 'orders'),
             'canReady' => Auth::user()->hasPermission('modify', 'orders'),
             'canServe' => $this->canServe(),

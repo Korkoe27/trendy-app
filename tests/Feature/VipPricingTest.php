@@ -44,7 +44,7 @@ class VipPricingTest extends TestCase
         $this->beer = $this->product($drinks, 'Club Beer', 10, vip: true);
         $this->water = $this->product($drinks, 'Voltic Water', 5);
 
-        $this->admin = $this->userWith(['products' => ['view', 'create', 'modify', 'delete'], 'orders' => ['view', 'create', 'modify']], 'Admin');
+        $this->admin = $this->userWith(['products' => ['view', 'create', 'modify', 'delete'], 'orders' => ['view', 'create', 'modify'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create']], 'Admin');
     }
 
     protected function tearDown(): void

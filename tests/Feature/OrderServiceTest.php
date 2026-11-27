@@ -41,6 +41,16 @@ class OrderServiceTest extends TestCase
             'can_view' => true, 'can_create' => true, 'can_modify' => false, 'can_delete' => false,
             'created_at' => now(), 'updated_at' => now(),
         ]);
+        DB::table('permissions')->insert([
+            'role_id' => $roleId, 'module_id' => DB::table('modules')->where('name', 'drink_orders')->value('id'),
+            'can_view' => true, 'can_create' => true, 'can_modify' => false, 'can_delete' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('permissions')->insert([
+            'role_id' => $roleId, 'module_id' => DB::table('modules')->where('name', 'food_orders')->value('id'),
+            'can_view' => true, 'can_create' => true, 'can_modify' => false, 'can_delete' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
         // Closing with cash is a manager/admin right (order_debts -> modify); these tests act as a cashier.
         DB::table('permissions')->insert([
             'role_id' => $roleId, 'module_id' => DB::table('modules')->where('name', 'order_debts')->value('id'),

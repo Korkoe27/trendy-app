@@ -55,7 +55,7 @@ class WaiterSeesOwnOrdersTest extends TestCase
 
     private function waiter(string $name): User
     {
-        return $this->userWith(['orders' => ['view', 'create', 'delete'], 'order_debts' => ['view']], $name);
+        return $this->userWith(['orders' => ['view', 'create', 'delete'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create'], 'order_debts' => ['view']], $name);
     }
 
     private function twoOrders(): array

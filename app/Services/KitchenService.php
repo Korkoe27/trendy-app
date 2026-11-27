@@ -307,7 +307,7 @@ class KitchenService
                 'description' => "Foodstuff shopping list {$list->code}: {$items->count()} ".($items->count() === 1 ? 'item' : 'items'),
                 'incurred_at' => now(),
                 'payment_method' => $paymentMethod,
-                'paid_by' => Auth::id(),
+                'paid_by' => $by->id,
                 'category' => 'foodstuff',
                 'notes' => $list->notes,
                 'status' => 'paid',

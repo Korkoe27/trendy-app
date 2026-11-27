@@ -24,6 +24,8 @@ class OrderWorkflowRulesTest extends TestCase
 
     private int $water;
 
+    private int $jollof;
+
     private OrderService $orders;
 
     protected function setUp(): void
@@ -32,11 +34,14 @@ class OrderWorkflowRulesTest extends TestCase
 
         $this->orders = app(OrderService::class);
         $drinks = DB::table('categories')->insertGetId(['name' => 'drinks', 'created_at' => now(), 'updated_at' => now()]);
+        $food = DB::table('categories')->insertGetId(['name' => 'food', 'created_at' => now(), 'updated_at' => now()]);
 
         foreach (['beer' => ['Club Beer', 30], 'water' => ['Voltic Water', 5]] as $key => [$name, $price]) {
             $this->$key = DB::table('products')->insertGetId(['name' => $name, 'category_id' => $drinks, 'selling_price' => $price, 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
             DB::table('stocks')->insert(['product_id' => $this->$key, 'total_units' => 100, 'created_at' => now(), 'updated_at' => now()]);
         }
+
+        $this->jollof = DB::table('products')->insertGetId(['name' => 'Jollof Rice', 'category_id' => $food, 'selling_price' => 75, 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
     }
 
     /** @param array<string, list<string>> $grants module => actions */
@@ -61,17 +66,17 @@ class OrderWorkflowRulesTest extends TestCase
 
     private function waiter(string $name = 'Garnet'): User
     {
-        return $this->userWith(['orders' => ['view', 'create']], $name);
+        return $this->userWith(['orders' => ['view', 'create'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create']], $name);
     }
 
     private function bartender(): User
     {
-        return $this->userWith(['orders' => ['view', 'modify']], 'Akua');
+        return $this->userWith(['orders' => ['view', 'modify'], 'food_orders' => ['view', 'create']], 'Akua');
     }
 
     private function manager(): User
     {
-        return $this->userWith(['orders' => ['view', 'create'], 'order_debts' => ['view', 'modify']], 'Boss');
+        return $this->userWith(['orders' => ['view', 'create'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create'], 'order_debts' => ['view', 'modify']], 'Boss');
     }
 
     private function place(User $by, string $phone = '0241234567', ?array $items = null): Order
@@ -81,7 +86,7 @@ class OrderWorkflowRulesTest extends TestCase
 
     // ------------------------------------------------------------------ 1. the bartender edits a pending order
 
-    public function test_the_bartender_can_change_remove_and_add_items_on_a_pending_order(): void
+    public function test_the_bartender_can_change_and_remove_items_and_add_food_but_not_drinks(): void
     {
         $waiter = $this->waiter();
         $bartender = $this->bartender();
@@ -97,8 +102,17 @@ class OrderWorkflowRulesTest extends TestCase
         $this->assertSame(30.0, (float) $order->fresh()->total, 'item removed');
         $this->assertSame(1, $order->items()->count());
 
-        $this->orders->addItems($order, $bartender, [$this->water => 3]);
-        $this->assertSame(45.0, (float) $order->fresh()->total, 'item added');
+        // The bartender may add food from the kitchen, but never order a drink.
+        $this->orders->addItems($order, $bartender, [$this->jollof => 1]);
+        $this->assertSame(105.0, (float) $order->fresh()->total, 'food added');
+
+        try {
+            $this->orders->addItems($order, $bartender, [$this->water => 1]);
+            $this->fail('The bartender must not be able to order drinks.');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('only order food', $e->getMessage());
+        }
+
         $this->assertDatabaseHas('activity_logs', ['action_type' => 'order_edit_item', 'user_id' => $bartender->id]);
     }
 
@@ -108,7 +122,7 @@ class OrderWorkflowRulesTest extends TestCase
         $bartender = $this->bartender();
 
         foreach ([
-            fn () => $this->orders->addItems($order, $bartender, [$this->water => 1]),
+            fn () => $this->orders->addItems($order, $bartender, [$this->jollof => 1]),
             fn () => $this->orders->setItemQuantity($order, $bartender, $order->items->first()->id, 1),
         ] as $attempt) {
             try {
@@ -141,11 +155,11 @@ class OrderWorkflowRulesTest extends TestCase
             ->call('openAddItems', $order->id)
             ->assertSet('editingOrderId', $order->id)
             ->call('changeItemQuantity', $item->id, 1)
-            ->call('addToCart', $this->water)
+            ->call('addToCart', $this->jollof)
             ->call('saveOrder')
             ->assertHasNoErrors();
 
-        $this->assertSame(40.0, (float) $order->fresh()->total, 'one beer, two waters');
+        $this->assertSame(110.0, (float) $order->fresh()->total, 'one beer, one jollof');
     }
 
     public function test_the_bartender_has_no_edit_button_once_the_order_is_ready_and_cannot_open_it(): void

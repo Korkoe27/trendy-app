@@ -131,6 +131,24 @@ class Order extends Model
             || ($this->status === self::STATUS_PENDING && $user->hasPermission('modify', 'orders'));
     }
 
+    /**
+     * Who may put more items on this order or change them: everyone who may edit it, and the person
+     * who took it as long as they still hold an ordering right (food or drinks). That last part is
+     * what lets someone who only orders food, such as the bartender, add to their own tab even
+     * though they cannot serve or close it.
+     */
+    public function canAddItemsBy(?User $user): bool
+    {
+        if (! $user) {
+            return false;
+        }
+
+        return $this->canBeEditedBy($user)
+            || ($this->taken_by !== null
+                && (int) $this->taken_by === (int) $user->id
+                && ($user->hasPermission('create', 'food_orders') || $user->hasPermission('create', 'drink_orders')));
+    }
+
     public function canBeManagedBy(?User $user): bool
     {
         if (! $user) {

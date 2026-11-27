@@ -56,12 +56,12 @@ class OrderCloseRightsTest extends TestCase
 
     private function waiter(string $name): User
     {
-        return $this->userWith(['orders' => ['view', 'create'], 'order_debts' => ['view']], $name);
+        return $this->userWith(['orders' => ['view', 'create'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create'], 'order_debts' => ['view']], $name);
     }
 
     private function manager(): User
     {
-        return $this->userWith(['orders' => ['view'], 'order_debts' => ['view', 'modify']], 'Manager One');
+        return $this->userWith(['orders' => ['view'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create'], 'order_debts' => ['view', 'modify']], 'Manager One');
     }
 
     private function bartender(): User

@@ -57,12 +57,12 @@ class OrderReceiptTest extends TestCase
 
     private function waiter(string $name = 'Garnet'): User
     {
-        return $this->userWith(['orders' => ['view', 'create']], $name);
+        return $this->userWith(['orders' => ['view', 'create'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create']], $name);
     }
 
     private function manager(): User
     {
-        return $this->userWith(['orders' => ['view', 'create', 'modify'], 'order_debts' => ['view', 'modify']], 'Boss');
+        return $this->userWith(['orders' => ['view', 'create', 'modify'], 'drink_orders' => ['view', 'create'], 'food_orders' => ['view', 'create'], 'order_debts' => ['view', 'modify']], 'Boss');
     }
 
     private function placeOrder(User $by, string $name = 'Kwame Mensah', string $phone = '0241234567'): Order
