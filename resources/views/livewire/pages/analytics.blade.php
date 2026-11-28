@@ -279,58 +279,6 @@
             </div>
         </div>
 
-        {{-- Foodstuff purchase frequency: how often each item was bought in this period, and what it cost --}}
-        <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6" data-testid="foodstuff-frequency">
-            <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2 mb-4">
-                <div>
-                    <h3 class="text-lg font-semibold text-gray-900">Foodstuff Purchase Frequency</h3>
-                    <p class="text-sm text-gray-500">How often each item was bought from a marked-bought shopping list in this period, and what was spent on it.</p>
-                </div>
-                <span class="px-3 py-1 rounded-full text-sm font-semibold bg-red-50 text-red-700">
-                    {{ $foodstuffFrequency['total_purchases'] ?? 0 }} {{ \Illuminate\Support\Str::plural('purchase', $foodstuffFrequency['total_purchases'] ?? 0) }} · GH₵ {{ number_format($foodstuffFrequency['total_spent'] ?? 0, 2) }}
-                </span>
-            </div>
-
-            <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-200">
-                    <thead class="bg-gray-50">
-                        <tr>
-                            <th class="px-4 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Item</th>
-                            <th class="px-4 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Times bought</th>
-                            <th class="px-4 py-2 text-right text-xs font-semibold text-gray-500 uppercase hidden sm:table-cell">Per week</th>
-                            <th class="px-4 py-2 text-right text-xs font-semibold text-gray-500 uppercase hidden md:table-cell">Avg days between</th>
-                            <th class="px-4 py-2 text-right text-xs font-semibold text-gray-500 uppercase hidden md:table-cell">Avg per purchase</th>
-                            <th class="px-4 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Spent (GH₵)</th>
-                            <th class="px-4 py-2 text-right text-xs font-semibold text-gray-500 uppercase hidden sm:table-cell">Share</th>
-                            <th class="px-4 py-2 text-right text-xs font-semibold text-gray-500 uppercase hidden lg:table-cell">Last bought</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-gray-100">
-                        @forelse(($foodstuffFrequency['rows'] ?? []) as $row)
-                            <tr class="{{ $row['purchases'] === 0 ? 'text-gray-400' : '' }}">
-                                <td class="px-4 py-2 text-sm font-medium {{ $row['purchases'] === 0 ? 'text-gray-400' : 'text-gray-900' }}">
-                                    {{ $row['name'] }}
-                                    @if(! $row['is_active'])<span class="text-xs text-gray-400">(off the list)</span>@endif
-                                </td>
-                                <td class="px-4 py-2 text-sm text-right font-semibold">{{ $row['purchases'] }}</td>
-                                <td class="px-4 py-2 text-sm text-right hidden sm:table-cell">{{ number_format($row['times_per_week'], 2) }}</td>
-                                <td class="px-4 py-2 text-sm text-right hidden md:table-cell">{{ $row['avg_days_between'] !== null ? number_format($row['avg_days_between'], 1).' days' : '—' }}</td>
-                                <td class="px-4 py-2 text-sm text-right hidden md:table-cell">{{ $row['avg_per_purchase'] !== null ? number_format($row['avg_per_purchase'], 2) : '—' }}</td>
-                                <td class="px-4 py-2 text-sm text-right font-semibold">{{ number_format($row['spent'], 2) }}</td>
-                                <td class="px-4 py-2 text-sm text-right hidden sm:table-cell">{{ number_format($row['share'], 1) }}%</td>
-                                <td class="px-4 py-2 text-sm text-right hidden lg:table-cell">{{ $row['last_bought'] ? \Carbon\Carbon::parse($row['last_bought'])->format('j M Y') : 'Not bought' }}</td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="8" class="px-4 py-6 text-center text-sm text-gray-500">No foodstuff on the list yet.</td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
-            <p class="text-xs text-gray-500 mt-3">Per week = times bought ÷ weeks in the period. Avg days between = gap from the first to the last purchase ÷ (times bought − 1).</p>
-        </div>
-
         {{-- Charts Section (Lazy Loaded) --}}
         @if(!$chartsLoaded)
         <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-12">
@@ -469,6 +417,82 @@
         @endforelse
     </div>
 </div>
+        </div>
+
+        {{-- Food sold by product + how often foodstuff is bought --}}
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {{-- Food sold, dish by dish --}}
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6" data-testid="food-sold-by-product">
+                <div class="flex items-end justify-between gap-2 mb-3">
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900">Food Sold by Product</h3>
+                        <p class="text-sm text-gray-500">Each dish sold in this period, and how many.</p>
+                    </div>
+                    <span class="text-sm font-semibold text-gray-700">{{ number_format($foodProductsSoldTotal) }} sold</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-3 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Product</th>
+                                <th class="px-3 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Qty sold</th>
+                                <th class="px-3 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Revenue</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            @forelse ($foodProductSales as $row)
+                                <tr>
+                                    <td class="px-3 py-2 text-sm font-medium text-gray-900">{{ $row['name'] }}</td>
+                                    <td class="px-3 py-2 text-sm text-right font-semibold">{{ number_format($row['quantity']) }}</td>
+                                    <td class="px-3 py-2 text-sm text-right text-gray-700">GH₵ {{ number_format($row['revenue'], 2) }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="3" class="px-3 py-6 text-center text-sm text-gray-500">No food sold in this period.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            {{-- Foodstuff purchase frequency (compact) --}}
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4" data-testid="foodstuff-frequency">
+                <div class="flex items-end justify-between gap-2 mb-2">
+                    <div>
+                        <h3 class="text-base font-semibold text-gray-900">Foodstuff Purchase Frequency</h3>
+                        <p class="text-xs text-gray-500">How often each item was bought in this period.</p>
+                    </div>
+                    <span class="text-xs font-semibold text-red-700">{{ $foodstuffFrequency['total_purchases'] ?? 0 }} {{ \Illuminate\Support\Str::plural('buy', $foodstuffFrequency['total_purchases'] ?? 0) }}</span>
+                </div>
+                <div class="overflow-y-auto max-h-64">
+                    <table class="min-w-full text-sm">
+                        <thead class="bg-gray-50 sticky top-0">
+                            <tr>
+                                <th class="px-2 py-1.5 text-left text-[11px] font-semibold text-gray-500 uppercase">Item</th>
+                                <th class="px-2 py-1.5 text-right text-[11px] font-semibold text-gray-500 uppercase">Bought</th>
+                                <th class="px-2 py-1.5 text-right text-[11px] font-semibold text-gray-500 uppercase">Spent</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            @forelse (array_slice($foodstuffFrequency['rows'] ?? [], 0, 20) as $row)
+                                <tr class="{{ $row['purchases'] === 0 ? 'text-gray-400' : '' }}">
+                                    <td class="px-2 py-1.5 text-sm {{ $row['purchases'] === 0 ? 'text-gray-400' : 'text-gray-900' }}">
+                                        {{ $row['name'] }}
+                                        @if(! $row['is_active'])<span class="text-[10px] text-gray-400">(off)</span>@endif
+                                    </td>
+                                    <td class="px-2 py-1.5 text-sm text-right">{{ $row['purchases'] }}</td>
+                                    <td class="px-2 py-1.5 text-sm text-right">{{ number_format($row['spent'], 2) }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="3" class="px-2 py-4 text-center text-sm text-gray-500">No foodstuff on the list yet.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
 
         {{-- Inventory & Categories Section --}}

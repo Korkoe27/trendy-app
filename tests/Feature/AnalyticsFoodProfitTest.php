@@ -72,6 +72,51 @@ class AnalyticsFoodProfitTest extends TestCase
         ]);
     }
 
+    /** A food order for a day, with its individual dishes (cancelled ones are skipped by the stats). */
+    private function foodOrder(string $date, array $items, string $status = 'picked_up'): void
+    {
+        $total = array_sum(array_map(fn ($item) => $item['price'] * $item['qty'], $items));
+        $count = array_sum(array_column($items, 'qty'));
+
+        $orderId = DB::table('orders')->insertGetId([
+            'customer_name' => 'Food Customer',
+            'customer_phone' => '+23324000000',
+            'status' => 'closed',
+            'payment_status' => 'paid',
+            'total' => $total,
+            'taken_by_name' => 'Ama',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $foodOrderId = DB::table('food_orders')->insertGetId([
+            'order_id' => $orderId,
+            'business_date' => $date,
+            'customer_name' => 'Food Customer',
+            'taken_by_name' => 'Ama',
+            'status' => $status,
+            'total' => $total,
+            'items_count' => $count,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        foreach ($items as $item) {
+            DB::table('order_items')->insert([
+                'order_id' => $orderId,
+                'product_name' => $item['name'],
+                'unit_price' => $item['price'],
+                'quantity' => $item['qty'],
+                'line_total' => $item['price'] * $item['qty'],
+                'status' => 'ready',
+                'station' => 'kitchen',
+                'food_order_id' => $foodOrderId,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+    }
+
     public function test_food_profit_is_food_sold_minus_foodstuff_bought(): void
     {
         $this->foodSold('2026-03-03', 500);
@@ -112,5 +157,32 @@ class AnalyticsFoodProfitTest extends TestCase
         $this->assertEqualsWithDelta(500, (float) $analytics->get('foodRevenue'), 0.01);
         $this->assertEqualsWithDelta(100, (float) $analytics->get('foodCost'), 0.01);
         $this->assertSame(1, (int) $analytics->get('foodPurchasesCount'));
+    }
+
+    public function test_food_sold_by_product_counts_every_dish_in_the_period(): void
+    {
+        $this->foodOrder('2026-03-03', [
+            ['name' => 'Fried Rice', 'price' => 60, 'qty' => 30],
+            ['name' => 'Noodles', 'price' => 40, 'qty' => 2],
+        ]);
+        $this->foodOrder('2026-03-05', [
+            ['name' => 'Fried Rice', 'price' => 60, 'qty' => 20],
+        ]);
+        // Cancelled food orders never count.
+        $this->foodOrder('2026-03-06', [
+            ['name' => 'Fried Rice', 'price' => 60, 'qty' => 99],
+        ], 'cancelled');
+
+        $analytics = $this->analytics()->call('loadCharts');
+
+        $rows = collect($analytics->get('foodProductSales'))->keyBy('name');
+
+        $this->assertSame(50, $rows['Fried Rice']['quantity']);
+        $this->assertSame(3000.0, $rows['Fried Rice']['revenue']);
+        $this->assertSame(2, $rows['Noodles']['quantity']);
+        $this->assertSame(80.0, $rows['Noodles']['revenue']);
+        $this->assertSame(52, (int) $analytics->get('foodProductsSoldTotal'));
+
+        $analytics->assertSee('Food Sold by Product')->assertSee('Fried Rice')->assertSee('Noodles');
     }
 }

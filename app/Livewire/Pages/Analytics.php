@@ -2,7 +2,7 @@
 
 namespace App\Livewire\Pages;
 
-use App\Models\{DailySales, DailySalesSummary, Product, Stock, Categories};
+use App\Models\{DailySales, DailySalesSummary, FoodOrder, Product, Stock, Categories};
 use App\Exports\AnalyticsMultiSheetExport;
 use App\Services\DebtLedger;
 use App\Services\FoodstuffFrequency;
@@ -80,6 +80,12 @@ public $chartsLoaded = false;
     public $foodMargin = 0;
     public $foodPurchasesCount = 0;
     public $averageDailyFoodProfit = 0;
+
+    // Food sold by individual dish (detailed analytics)
+    /** @var list<array{name: string, quantity: int, revenue: float}> */
+    public array $foodProductSales = [];
+
+    public int $foodProductsSoldTotal = 0;
 
     // How often each foodstuff was bought in the period, and what was spent on it
     public array $foodstuffFrequency = [];
@@ -174,6 +180,7 @@ public function loadCharts()
     $this->calculateDailyData();
     $this->calculatePaymentMethodDistribution();
     $this->calculateOrderPerformance();
+    $this->calculateFoodProductSales();
     
     $this->chartsLoaded = true;
     $this->dispatch('chartsLoaded');
@@ -614,6 +621,30 @@ private function calculateFoodProfitMetrics()
         'food_margin_pct' => $this->foodMargin,
         'food_purchases' => $this->foodPurchasesCount,
     ]);
+}
+
+/**
+ * Every food dish sold in the selected period, with how many and what they earned. Reads the food
+ * orders (cancelled ones never count), so it is the individual products, not just the day total.
+ */
+private function calculateFoodProductSales(): void
+{
+    $rows = DB::table('order_items as oi')
+        ->join('food_orders as fo', 'fo.id', '=', 'oi.food_order_id')
+        ->whereBetween('fo.business_date', [$this->startDate, $this->endDate])
+        ->where('fo.status', '!=', FoodOrder::STATUS_CANCELLED)
+        ->selectRaw('oi.product_name, SUM(oi.quantity) as quantity, SUM(oi.line_total) as revenue')
+        ->groupBy('oi.product_name')
+        ->orderByDesc('quantity')
+        ->get();
+
+    $this->foodProductSales = $rows->map(fn ($row) => [
+        'name' => $row->product_name,
+        'quantity' => (int) $row->quantity,
+        'revenue' => round((float) $row->revenue, 2),
+    ])->all();
+
+    $this->foodProductsSoldTotal = (int) $rows->sum('quantity');
 }
 
 private function calculateSnookerMetrics()

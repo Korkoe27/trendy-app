@@ -234,9 +234,9 @@ class FoodstuffPurchaseFrequencyTest extends TestCase
             ->set('timeframe', 'custom')
             ->set('startDate', '2026-03-01')
             ->set('endDate', '2026-03-31')
+            ->call('loadCharts')
             ->assertSee('Foodstuff Purchase Frequency')
             ->assertSee('Tomatoes')
-            ->assertSee('Fried Rice')
-            ->assertSee('Not bought');
+            ->assertSee('Fried Rice');
     }
 }
