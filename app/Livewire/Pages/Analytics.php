@@ -5,6 +5,7 @@ namespace App\Livewire\Pages;
 use App\Models\{DailySales, DailySalesSummary, Product, Stock, Categories};
 use App\Exports\AnalyticsMultiSheetExport;
 use App\Services\DebtLedger;
+use App\Services\FoodstuffFrequency;
 use App\Services\OrderStatistics;
 use Carbon\Carbon;
 use Livewire\Component;
@@ -79,6 +80,9 @@ public $chartsLoaded = false;
     public $foodMargin = 0;
     public $foodPurchasesCount = 0;
     public $averageDailyFoodProfit = 0;
+
+    // How often each foodstuff was bought in the period, and what was spent on it
+    public array $foodstuffFrequency = [];
 
     // Product Performance
     public $topSellingProducts = [];
@@ -600,6 +604,8 @@ private function calculateFoodProfitMetrics()
 
     $daysInPeriod = max(1, Carbon::parse($this->startDate)->diffInDays($this->endDate) + 1);
     $this->averageDailyFoodProfit = round($this->foodProfit / $daysInPeriod, 2);
+
+    $this->foodstuffFrequency = app(FoodstuffFrequency::class)->between($this->startDate, $this->endDate);
 
     Log::info('Analytics: Food profit calculated', [
         'food_revenue' => $this->foodRevenue,

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\ActivityLogs;
 use App\Models\Expense;
 use App\Models\Foodstuff;
+use App\Models\FoodstuffPurchase;
 use App\Models\ShoppingList;
 use App\Models\ShoppingListItem;
 use App\Models\User;
@@ -344,6 +345,25 @@ class KitchenService
                 'payment_method' => $paymentMethod,
                 'expense_id' => $expense->id,
             ]);
+
+            // Document what was bought, line by line, for the foodstuff purchase frequency and spend.
+            $boughtAt = now();
+
+            foreach ($items as $item) {
+                FoodstuffPurchase::create([
+                    'foodstuff_id' => $item->foodstuff_id,
+                    'shopping_list_id' => $list->id,
+                    'item_name' => $item->item_name,
+                    'unit' => $item->unit,
+                    'quantity' => $item->quantity,
+                    'cost' => $item->cost,
+                    'line_total' => $item->line_total,
+                    'supplier' => $list->supplier,
+                    'payment_method' => $paymentMethod,
+                    'bought_on' => $boughtAt->toDateString(),
+                    'bought_at' => $boughtAt,
+                ]);
+            }
 
             $this->log($by, 'shopping_list_bought', "Marked {$list->code} as bought (₵".number_format((float) $list->total_cost, 2).", {$paymentMethod})", 'shopping_list', $list->id);
 
