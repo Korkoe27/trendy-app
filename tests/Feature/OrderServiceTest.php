@@ -198,7 +198,7 @@ class OrderServiceTest extends TestCase
     {
         $order = $this->place();
 
-        $this->assertSame('ORD-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT), $order->code);
+        $this->assertMatchesRegularExpression('/^ORD-\d{4}-\d{2}\d{4}$/', $order->code);
         $this->assertSame('pending', $order->status);
         $this->assertSame('unpaid', $order->payment_status);
         $this->assertSame('+233241234567', $order->customer_phone);

@@ -58,7 +58,7 @@ class OrderService
 
         $this->assertNotBlocked($phone);
 
-        $lines = $this->priceItems($items, $staff);
+        $lines = $this->priceLines($items, $staff);
 
         $order = DB::transaction(function () use ($staff, $customerName, $phone, $lines, $notes) {
             // One order at a time per waiter. Locking the waiter's row makes two submits from two devices queue up.
@@ -66,6 +66,8 @@ class OrderService
             $this->assertNoOtherUnservedOrder($staff);
 
             $order = Order::create([
+                'code' => app(OrderCodeService::class)->next('ORD', 4, 'Orders for this month are full. Try again next month.'),
+                'channel' => Order::CHANNEL_COUNTER,
                 'customer_name' => $customerName,
                 'customer_phone' => $phone,
                 'status' => Order::STATUS_PENDING,
@@ -75,8 +77,6 @@ class OrderService
                 'taken_by_name' => $staff->name ?? 'Unknown',
                 'total' => 0,
             ]);
-
-            $order->update(['code' => sprintf('ORD-%04d', $order->id)]);
 
             $this->insertItems($order, $lines, $staff);
             $this->recalculate($order);
@@ -95,13 +95,14 @@ class OrderService
     /** The customer's open tab, if they have one. Matches on the normalised phone; the oldest wins. */
     public function findOpenTab(string $customerPhone): ?Order
     {
+        // Online orders are paid before they reach the bar, so they are never a tab to add to.
         $phone = Phone::normalize($customerPhone);
 
         if (! $phone) {
             return null;
         }
 
-        return Order::open()->where('customer_phone', $phone)->orderBy('created_at')->orderBy('id')->first();
+        return Order::open()->where('channel', Order::CHANNEL_COUNTER)->where('customer_phone', $phone)->orderBy('created_at')->orderBy('id')->first();
     }
 
     /**
@@ -154,9 +155,10 @@ class OrderService
      */
     public function addItems(Order $order, User $staff, array $items, ?string $notes = null): Order
     {
+        $this->assertCounterOrder($order);
         $this->assertNotBlocked($order->customer_phone);
 
-        $lines = $this->priceItems($items, $staff);
+        $lines = $this->priceLines($items, $staff);
         $notes = $notes !== null ? trim($notes) : null;
 
         return $this->locked($order, function (Order $order) use ($staff, $lines, $notes) {
@@ -206,6 +208,8 @@ class OrderService
      */
     public function setItemQuantity(Order $order, User $staff, int $itemId, int $quantity): Order
     {
+        $this->assertCounterOrder($order);
+
         return $this->locked($order, function (Order $order) use ($staff, $itemId, $quantity) {
             $this->assertCanEdit($order, $staff, 'change it');
             $this->assertOpen($order);
@@ -254,6 +258,18 @@ class OrderService
      */
     public function markReady(Order $order, User $staff, string $station = OrderItem::STATION_BAR): Order
     {
+        $ready = $this->markStationReady($order, $staff, $station);
+
+        // The last station to finish makes the whole order ready. Tell an online customer then, once.
+        if ($ready->isOnline() && $ready->status === Order::STATUS_READY) {
+            app(OrderSmsNotifier::class)->ready($ready);
+        }
+
+        return $ready;
+    }
+
+    private function markStationReady(Order $order, User $staff, string $station): Order
+    {
         $kitchen = $station === OrderItem::STATION_KITCHEN;
 
         // The page already limits the bar's button to orders, modify; the kitchen's right is checked here too
@@ -294,6 +310,8 @@ class OrderService
     /** Waiter: the order has been taken to the table; the tab stays open until paid. */
     public function serve(Order $order, User $staff): Order
     {
+        $this->assertCounterOrder($order);
+
         // Serving is the waiter's job; the bartender prepares the order but does not hand it to the customer.
         if (! $staff->hasPermission('create', 'orders')) {
             throw new \DomainException('Only a waiter can serve an order to the customer.');
@@ -321,6 +339,8 @@ class OrderService
      */
     public function closeWithCash(Order $order, User $staff): Order
     {
+        $this->assertCounterOrder($order);
+
         return $this->locked($order, function (Order $order) use ($staff) {
             $this->assertCanManage($order, $staff);
 
@@ -341,6 +361,8 @@ class OrderService
      */
     public function cancel(Order $order, User $staff, string $reason): Order
     {
+        $this->assertCounterOrder($order);
+
         $reason = trim($reason);
 
         if ($reason === '') {
@@ -407,6 +429,7 @@ class OrderService
      */
     public function settle(Order $order, User $staff, string $method): Order
     {
+        $this->assertCounterOrder($order);
         $this->assertOpen($order);
 
         if ($order->isPaid()) {
@@ -486,10 +509,16 @@ class OrderService
     // ------------------------------------------------------------------ internals
 
     /**
+     * Price the lines of an order. With a staff user, the item-type rights decide what may be ordered
+     * (food_orders, drink_orders). With no staff user (an online order from a customer), food and
+     * drinks are both allowed; every other check (price, sold out, stock, quantity) still applies.
+     *
      * @param  array<int, int>  $items
-     * @return list<array{product_id:int, product_name:string, unit_price:float, price_event_id:?int, quantity:int}>
+     * @return list<array{product_id:int, product_name:string, unit_price:float, price_event_id:?int, quantity:int, station:string}>
+     *
+     * @throws \DomainException
      */
-    private function priceItems(array $items, User $staff): array
+    public function priceLines(array $items, ?User $staff = null): array
     {
         $quantities = [];
 
@@ -509,8 +538,8 @@ class OrderService
         // Item-type rights are the only thing that decides what may be ordered: food_orders for
         // food, drink_orders for drinks. orders.create is now just serve/take payment. Checked on
         // the server for every order and every added item, whatever the screen offered.
-        $canOrderFood = $staff->hasPermission('create', 'food_orders');
-        $canOrderDrinks = $staff->hasPermission('create', 'drink_orders');
+        $canOrderFood = $staff ? $staff->hasPermission('create', 'food_orders') : true;
+        $canOrderDrinks = $staff ? $staff->hasPermission('create', 'drink_orders') : true;
 
         if (! $canOrderFood && ! $canOrderDrinks) {
             throw new \DomainException('You are not allowed to place orders.');
@@ -528,6 +557,11 @@ class OrderService
 
             if (! $product) {
                 throw new \DomainException('One of the items is no longer available.');
+            }
+
+            // Games (snooker) are played at the bar. A customer can never order them online.
+            if (! $staff && $product->isGame()) {
+                throw new \DomainException('Games can only be played at the bar, not ordered online.');
             }
 
             if ($product->isFood() && ! $canOrderFood) {
@@ -608,7 +642,7 @@ class OrderService
         return $product;
     }
 
-    private function insertItems(Order $order, array $lines, User $staff): void
+    private function insertItems(Order $order, array $lines, ?User $staff): void
     {
         foreach ($lines as $line) {
             $order->items()->create([
@@ -620,8 +654,8 @@ class OrderService
                 'line_total' => round($line['unit_price'] * $line['quantity'], 2),
                 'status' => OrderItem::STATUS_PENDING,
                 'station' => $line['station'] ?? OrderItem::STATION_BAR,
-                'added_by' => $staff->id,
-                'added_by_name' => $staff->name ?? 'Unknown',
+                'added_by' => $staff?->id,
+                'added_by_name' => $staff ? ($staff->name ?? 'Unknown') : 'Online order',
             ]);
         }
     }
@@ -639,6 +673,154 @@ class OrderService
             $order->update(['status' => Order::STATUS_PENDING]);
         } elseif ($order->status === Order::STATUS_PENDING) {
             $order->update(['status' => Order::STATUS_READY, 'ready_at' => $order->ready_at ?? now()]);
+        }
+    }
+
+    // ------------------------------------------------------------------ online orders (customers, paid by mobile money)
+
+    /**
+     * An order placed by a customer from home. It waits for its mobile-money payment (awaiting_payment)
+     * and is not on any board until confirmOnlinePayment() moves it on. No staff user is involved, so
+     * the waiter and tab rules do not apply; pricing and stock rules still do.
+     *
+     * @param  array<int, int>  $items  product id => quantity
+     *
+     * @throws \DomainException
+     */
+    public function placeOnline(string $customerName, string $customerPhone, string $fulfilment, ?string $deliveryAddress, array $items, ?string $notes, string $trackingToken): Order
+    {
+        $customerName = trim($customerName);
+        $phone = Phone::normalize($customerPhone);
+
+        if ($customerName === '') {
+            throw new \DomainException('Enter your name.');
+        }
+
+        if (! $phone) {
+            throw new \DomainException('Enter a valid Ghana mobile number.');
+        }
+
+        if (! in_array($fulfilment, ['pickup', 'delivery'], true)) {
+            throw new \DomainException('Choose pickup or delivery.');
+        }
+
+        $address = $fulfilment === 'delivery' ? trim((string) $deliveryAddress) : null;
+
+        if ($fulfilment === 'delivery' && $address === '') {
+            throw new \DomainException('Enter the address for delivery.');
+        }
+
+        $this->assertNotBlocked($phone);
+
+        $lines = $this->priceLines($items, null);
+
+        $order = DB::transaction(function () use ($customerName, $phone, $fulfilment, $address, $notes, $trackingToken, $lines) {
+            $order = Order::create([
+                'code' => app(OrderCodeService::class)->next('ONL', 3, 'Online orders for this month are full. Try again next month.'),
+                'channel' => Order::CHANNEL_ONLINE,
+                'fulfilment' => $fulfilment,
+                'delivery_address' => $address,
+                'tracking_token' => $trackingToken,
+                'customer_name' => $customerName,
+                'customer_phone' => $phone,
+                'status' => Order::STATUS_AWAITING_PAYMENT,
+                'payment_status' => Order::PAYMENT_UNPAID,
+                'notes' => $notes ? trim($notes) : null,
+                'taken_by' => null,
+                'taken_by_name' => 'Online order',
+                'total' => 0,
+            ]);
+
+            $this->insertItems($order, $lines, null);
+            $this->recalculate($order);
+
+            return $order;
+        });
+
+        return $order->load('items');
+    }
+
+    /**
+     * The payment was verified with Paystack: the order goes to the bar and kitchen. Idempotent, so
+     * a repeated webhook or a second visit to the tracking page changes nothing. Returns true only for
+     * the call that actually confirmed it (the caller then sends the customer's text).
+     */
+    public function confirmOnlinePayment(Order $order, OrderPayment $payment): bool
+    {
+        $confirmed = false;
+
+        $this->locked($order, function (Order $order) use ($payment, &$confirmed) {
+            if ($order->status !== Order::STATUS_AWAITING_PAYMENT) {
+                return $order;
+            }
+
+            $now = now();
+
+            $order->update([
+                'status' => Order::STATUS_PENDING,
+                'payment_status' => Order::PAYMENT_PAID,
+                'payment_method' => 'momo',
+                'paid_at' => $now,
+            ]);
+
+            $payment->update(['status' => OrderPayment::STATUS_PAID, 'paid_at' => $now]);
+
+            app(FoodOrderService::class)->sync($order);
+
+            $confirmed = true;
+
+            return $order;
+        });
+
+        return $confirmed;
+    }
+
+    /**
+     * The bartender or a manager hands a ready online order to the customer (picked up or delivered).
+     * It was paid before it reached the bar, so nothing is collected here.
+     *
+     * @throws \DomainException
+     */
+    public function handOverOnline(Order $order, User $staff): Order
+    {
+        if (! $staff->hasPermission('modify', 'orders') && ! $staff->hasPermission('modify', 'order_debts')) {
+            throw new \DomainException('Only the bartender or a manager can hand over an online order.');
+        }
+
+        return $this->locked($order, function (Order $order) use ($staff) {
+            if (! $order->isOnline()) {
+                throw new \DomainException('Only an online order is handed over here.');
+            }
+
+            if ($order->status !== Order::STATUS_READY) {
+                throw new \DomainException('The bar and the kitchen have not finished this order yet.');
+            }
+
+            $order->update([
+                'status' => Order::STATUS_CLOSED,
+                'closed_at' => now(),
+                'closed_by' => $staff->id,
+                'closed_by_name' => $staff->name ?? 'Unknown',
+            ]);
+
+            $this->log($staff, 'order_handed_over', "{$order->code} handed over to {$order->customer_name} ({$order->fulfilment})", $order, [
+                'channel' => Order::CHANNEL_ONLINE,
+                'fulfilment' => $order->fulfilment,
+            ]);
+
+            return $order;
+        });
+    }
+
+    /**
+     * Online orders are paid and handed over; they are not edited, served or cancelled from the counter.
+     *
+     * @throws \DomainException
+     */
+    private function assertCounterOrder(Order $order): void
+    {
+        if ($order->isOnline()) {
+            throw new \DomainException('Online orders are paid already. Hand them over from the Orders board; they cannot be changed here.');
         }
     }
 
@@ -755,6 +937,9 @@ class OrderService
                 'total' => (float) $order->total,
                 'taken_by' => $order->taken_by !== null ? (int) $order->taken_by : null,
                 'taken_by_name' => $order->taken_by_name,
+                'online' => $order->isOnline(),
+                'fulfilment' => $order->fulfilment,
+                'delivery_address' => $order->delivery_address,
                 'created_at' => $order->created_at->toIso8601String(),
                 'is_new_round' => $order->status === Order::STATUS_PENDING && $hasReadyItems,
                 'payment_pending' => $awaitingPayment->has($order->id),

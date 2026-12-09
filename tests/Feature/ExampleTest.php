@@ -2,14 +2,17 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
-    /** The whole app sits behind the login, so a visitor who is not signed in is sent to it. */
-    public function test_visitors_are_sent_to_the_login_page(): void
+    use RefreshDatabase;
+
+    /** The root is a public welcome page; staff reach their login from its footer. */
+    public function test_visitors_see_the_welcome_page_with_a_staff_login_link(): void
     {
-        $this->get('/')->assertRedirect(route('login'));
+        $this->get('/')->assertOk()->assertSee('Staff log in');
         $this->get('/login')->assertOk();
     }
 }

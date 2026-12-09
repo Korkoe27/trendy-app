@@ -13,16 +13,16 @@
         @livewireStyles
         <title>{{ $title ?? 'Trendy App' }}</title>
     </head>
-    <body class="flex md:gap-4 p-1 w-full font-[Urbanist] lg:p-4 antialiased scrollbar-hidden bg-gray-100 h-screen">
-        <style>
+<body class="flex md:gap-4 p-1 w-full font-[Urbanist] lg:p-4 antialiased scrollbar-hidden bg-gray-100 h-screen overflow-hidden">
+            <style>
         @import url('https://fonts.googleapis.com/css2?family=Urbanist:ital,wght@0,100..900;1,100..900&display=swap');
 
 
         </style>
-        <aside class="w-fit h-fit">
+        <aside class="w-fit h-full lg:self-stretch shrink-0">
             <livewire:components.sidebar :active-item="$activeItem"/>
         </aside>
-        <main class="w-full  lg:h-[calc(100vh-2rem)] h-[calc(100vh-5rem)] overflow-auto scrollbar-hidden  flex flex-col">
+        <main class="w-full min-w-0 min-h-0 lg:h-[calc(100vh-2rem)] h-[calc(100vh-5rem)] overflow-auto scrollbar-hidden flex flex-col">
             {{ $slot }}
         </main>
             @livewireScripts

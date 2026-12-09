@@ -45,7 +45,7 @@ class PinLoginTest extends TestCase
         $user = $this->makeUser();
 
         foreach (['0241234567', '+233 24 123 4567', '024-123-4567'] as $typed) {
-            $this->post('signin', ['phone' => $typed, 'pin' => '482913'])->assertRedirect('/');
+            $this->post('signin', ['phone' => $typed, 'pin' => '482913'])->assertRedirect(route('dashboard'));
             $this->assertAuthenticatedAs($user);
             $this->post('logout');
         }
@@ -115,7 +115,7 @@ class PinLoginTest extends TestCase
             $this->post('signin', ['phone' => '0241234567', 'pin' => '000001']);
         }
 
-        $this->post('signin', ['phone' => '0241234567', 'pin' => '482913'])->assertRedirect('/');
+        $this->post('signin', ['phone' => '0241234567', 'pin' => '482913'])->assertRedirect(route('dashboard'));
         $this->post('logout');
 
         // Four more wrong tries are allowed again, so the right PIN still works afterwards.
@@ -123,7 +123,7 @@ class PinLoginTest extends TestCase
             $this->post('signin', ['phone' => '0241234567', 'pin' => '000001']);
         }
 
-        $this->post('signin', ['phone' => '0241234567', 'pin' => '482913'])->assertRedirect('/');
+        $this->post('signin', ['phone' => '0241234567', 'pin' => '482913'])->assertRedirect(route('dashboard'));
     }
 
     public function test_a_lockout_is_recorded_on_the_users_activity_log(): void
@@ -145,7 +145,7 @@ class PinLoginTest extends TestCase
         $this->post('signin', ['phone' => '0241234567', 'pin' => '482913'])
             ->assertRedirect(route('password.change'));
 
-        $this->get('/')->assertRedirect(route('password.change'));
+        $this->get(route('dashboard'))->assertRedirect(route('password.change'));
     }
 
     public function test_changing_pin_requires_the_current_pin_and_a_strong_new_one(): void
@@ -163,7 +163,7 @@ class PinLoginTest extends TestCase
             ->assertSessionHasErrors('pin');
 
         $this->post(route('password.update'), ['current_pin' => '482913', 'pin' => '905317', 'pin_confirmation' => '905317'])
-            ->assertRedirect('/');
+            ->assertRedirect(route('dashboard'));
 
         $user->refresh();
         $this->assertFalse($user->must_change_password);

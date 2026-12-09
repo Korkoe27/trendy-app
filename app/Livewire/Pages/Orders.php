@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\OrderPayment;
 use App\Models\User;
 use App\Services\OrderService;
+use App\Services\OnlineOrderService;
 use App\Services\PriceService;
 use App\Services\Payments\MobileMoneyService;
 use App\Support\Phone;
@@ -387,6 +388,23 @@ class Orders extends Component
         $this->run(fn () => $orders->markReady($order, Auth::user()), 'Order marked ready.');
     }
 
+    /** The bartender or a manager hands a ready online order over (picked up or delivered). */
+    public function handOver(int $orderId): void
+    {
+        $order = $this->visibleOrder($orderId);
+
+        $this->run(fn () => app(OnlineOrderService::class)->handOver($order, Auth::user()), 'Order handed over.');
+    }
+
+    /** Switch online ordering on or off for customers. */
+    public function toggleOnlineOrdering(): void
+    {
+        $online = app(OnlineOrderService::class);
+        $enable = ! $online->isEnabled();
+
+        $this->run(fn () => $online->setEnabled(Auth::user(), $enable), $enable ? 'Online ordering is on.' : 'Online ordering is off.');
+    }
+
     public function serve(OrderService $orders, int $orderId): void
     {
         abort_unless($this->canServe(), 403);
@@ -600,14 +618,6 @@ class Orders extends Component
     {
         $board = $this->filterBoard($this->ownOnly($orders->board()));
 
-        $history = Order::query()
-            ->visibleTo(Auth::user())
-            ->whereIn('status', [Order::STATUS_CLOSED, Order::STATUS_CANCELLED])
-            ->when($this->searchTerm !== '', fn ($q) => $this->applySearch($q))
-            ->with('items')
-            ->orderByDesc('id')
-            ->paginate(10);
-
         $products = collect();
         $categories = collect();
         $cartLines = [];
@@ -656,7 +666,6 @@ class Orders extends Component
 
         return view('livewire.pages.orders', [
             'board' => $board,
-            'history' => $history,
             'products' => $products,
             'categories' => $categories,
             'cartLines' => $cartLines,
@@ -679,6 +688,9 @@ class Orders extends Component
             'canOrderDrinks' => $this->canOrderDrinks(),
             'canCreateOrders' => Auth::user()->hasPermission('create', 'orders'),
             'canReady' => Auth::user()->hasPermission('modify', 'orders'),
+            'canHandOver' => Auth::user()->hasPermission('modify', 'orders') || Auth::user()->hasPermission('modify', 'order_debts'),
+            'onlineEnabled' => app(OnlineOrderService::class)->isEnabled(),
+            'canToggleOnline' => Auth::user()->hasPermission('modify', 'orders'),
             'canServe' => $this->canServe(),
             'canSettle' => $this->canSettle(),
             'canSettleAny' => $this->canSettleAny(),
@@ -694,19 +706,22 @@ class Orders extends Component
 
     // ------------------------------------------------------------------ helpers
 
-    /** The board is cached for everyone, so a waiter's view is cut down here. */
+    /**
+     * The board is cached for everyone, so it is cut down here: online orders only for those who
+     * may see them, in-person orders for admins, managers and the bartender, or the waiter's own.
+     */
     private function ownOnly(array $board): array
     {
         $user = Auth::user();
 
-        if (Order::seesAll($user)) {
-            return $board;
-        }
+        return array_map(fn (array $column) => array_values(array_filter($column, function (array $order) use ($user) {
+            if ($order['online']) {
+                return Order::canSeeOnline($user);
+            }
 
-        return array_map(fn (array $column) => array_values(array_filter(
-            $column,
-            fn (array $order) => $order['taken_by'] !== null && $order['taken_by'] === (int) $user->id
-        )), $board);
+            return Order::seesAll($user)
+                || ($order['taken_by'] !== null && $order['taken_by'] === (int) $user->id);
+        })), $board);
     }
 
     private function filterBoard(array $board): array

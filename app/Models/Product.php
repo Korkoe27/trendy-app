@@ -12,6 +12,9 @@ class Product extends Model
 
 
     protected $fillable =[
+        "image_path",
+        "image_data",
+        "image_mime",
         "name",
         "sku",
         "category_id",
@@ -78,6 +81,25 @@ class Product extends Model
     public function isFood(): bool
     {
         return (bool) $this->category?->isFood();
+    }
+
+    /** The menu picture's URL, or null. Checks the MIME type, so the bytes are not loaded. */
+    public function imageUrl(): ?string
+    {
+        if (! $this->image_mime && ! $this->image_path) {
+            return null;
+        }
+
+        return route('products.image', ['product' => $this->id, 'v' => $this->updated_at?->timestamp]);
+    }
+
+    /** Leaves the picture bytes out of a query, for lists that only need to know a picture exists. */
+    public function scopeWithoutImageData($query)
+    {
+        return $query->select(array_values(array_diff(
+            \Illuminate\Support\Facades\Schema::getColumnListing($this->getTable()),
+            ['image_data']
+        )));
     }
 
     public function isGame(): bool

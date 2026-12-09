@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Pages\CompletedOrders;
 use App\Livewire\Pages\Dashboard;
 use App\Livewire\Pages\Orders;
 use App\Models\Order;
@@ -93,13 +94,14 @@ class WaiterSeesOwnOrdersTest extends TestCase
             $this->orders->closeWithCash($o->fresh(), $mgr);
         }
 
-        // Waiters do not get the completed-orders strip at all, so neither waiter's finished orders show.
+        // A waiter sees only the completed orders they took, on the Completed orders page.
         $this->actingAs($ama);
-        Livewire::test(Orders::class)->assertDontSee('Completed orders')->assertDontSee('Kofis Customer');
+        Livewire::test(Orders::class)->assertDontSee('Completed orders');
+        Livewire::test(CompletedOrders::class)->assertSee('Amas Customer')->assertDontSee('Kofis Customer');
 
-        // The bartender and managers do see all of them, and the history query itself is scoped for waiters.
+        // The bartender and managers see all of them.
         $this->actingAs($bar);
-        Livewire::test(Orders::class)->assertSee('Completed orders')->assertSee('Amas Customer')->assertSee('Kofis Customer');
+        Livewire::test(CompletedOrders::class)->assertSee('Amas Customer')->assertSee('Kofis Customer');
         $this->assertSame([$amaOrder->id], Order::visibleTo($ama)->pluck('id')->all());
     }
 
@@ -185,16 +187,14 @@ class WaiterSeesOwnOrdersTest extends TestCase
             ->assertSee('1x Club Beer');
     }
 
-    public function test_the_completed_orders_panel_is_a_sticky_scrollable_strip(): void
+    public function test_the_completed_orders_page_has_totals_and_a_search(): void
     {
         $this->twoOrders();
         $this->actingAs($this->userWith(['orders' => ['view', 'modify']], 'Akua'));
 
-        Livewire::test(Orders::class)
-            ->assertSeeHtml('data-testid="completed-orders"')
-            ->assertSeeHtml('2xl:h-[40vh]')
-            ->assertSeeHtml('lg:sticky bottom-0')
-            ->assertSeeHtml('overflow-auto');
+        Livewire::test(CompletedOrders::class)
+            ->assertSeeHtml('data-testid="completed-totals"')
+            ->assertSeeHtml('wire:model.live.debounce.300ms="searchTerm"');
     }
 
     public function test_an_order_with_new_items_added_after_it_was_ready_is_flagged_new(): void

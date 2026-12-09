@@ -19,6 +19,9 @@
                 <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-red-600 text-white text-[11px] font-bold uppercase tracking-wide animate-pulse" data-testid="new-items-badge">New</span>
             @endif
             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-semibold {{ $badge[0] }}">{{ $badge[1] }}</span>
+            @if ($order['online'] ?? false)
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-300 text-xs font-semibold" data-testid="online-badge">Online · {{ ($order['fulfilment'] ?? 'pickup') === 'delivery' ? 'Delivery' : 'Pickup' }}</span>
+            @endif
         </div>
     </div>
 
@@ -56,7 +59,7 @@
         <div class="flex flex-wrap justify-end gap-2">
             @if ($status === 'pending')
                 {{-- The bartender can change an order that is still waiting to be prepared (customers change their minds). --}}
-                @if ($manage || $canReady)
+                @if (($manage || $canReady) && ! ($order['online'] ?? false))
                     <button wire:click="openAddItems({{ $order['id'] }})" class="px-3 py-2 text-sm font-semibold border border-gray-300 rounded-lg bg-gray-50 hover:bg-gray-100">Edit</button>
                 @endif
                 @if ($canReady && ($order['bar_pending'] ?? true))
@@ -66,12 +69,16 @@
                     <span class="px-3 py-2 text-xs font-semibold text-orange-800 bg-orange-50 border border-orange-200 rounded-lg" data-testid="waiting-kitchen">Waiting for the kitchen</span>
                 @endif
             @elseif ($status === 'ready')
-                @if ($canServe)
+                @if ($canServe && ! ($order['online'] ?? false))
                     <button wire:click="serve({{ $order['id'] }})" wire:loading.attr="disabled" class="px-3 py-2 text-sm font-semibold text-white bg-gray-900 rounded-lg hover:bg-black disabled:opacity-50">Serve to Table</button>
                 @endif
                 <a href="{{ route('orders.bill', $order['id']) }}" target="_blank" rel="noopener"
                     class="px-3 py-2 text-sm font-semibold border border-gray-300 rounded-lg bg-white hover:bg-gray-50" data-testid="print-bill">Print bill</a>
-                @if ($manage)
+                @if (($order['online'] ?? false) && $canHandOver)
+                    <button wire:click="handOver({{ $order['id'] }})" wire:loading.attr="disabled" data-testid="hand-over"
+                        class="px-3 py-2 text-sm font-semibold text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50">{{ ($order['fulfilment'] ?? 'pickup') === 'delivery' ? 'Delivered' : 'Picked up' }}</button>
+                @endif
+                @if ($manage && ! ($order['online'] ?? false))
                     <button wire:click="openCloseModal({{ $order['id'] }})" class="px-3 py-2 text-sm font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700">Close Tab</button>
                 @endif
             @else
@@ -80,7 +87,11 @@
                 @endif
                 <a href="{{ route('orders.bill', $order['id']) }}" target="_blank" rel="noopener"
                     class="px-3 py-2 text-sm font-semibold border border-gray-300 rounded-lg bg-white hover:bg-gray-50" data-testid="print-bill">Print bill</a>
-                @if ($manage)
+                @if (($order['online'] ?? false) && $canHandOver)
+                    <button wire:click="handOver({{ $order['id'] }})" wire:loading.attr="disabled" data-testid="hand-over"
+                        class="px-3 py-2 text-sm font-semibold text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50">{{ ($order['fulfilment'] ?? 'pickup') === 'delivery' ? 'Delivered' : 'Picked up' }}</button>
+                @endif
+                @if ($manage && ! ($order['online'] ?? false))
                     <button wire:click="openCloseModal({{ $order['id'] }})" class="px-3 py-2 text-sm font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700">Close Tab</button>
                 @endif
             @endif

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Pages\CompletedOrders;
 use App\Livewire\Pages\Orders;
 use App\Models\Order;
 use App\Models\User;
@@ -312,7 +313,7 @@ class OrdersPageTest extends TestCase
         }
 
         $food = app(OrderService::class)->place($bartender, 'Ama', '0247777777', [$this->jollof => 1]);
-        $this->assertSame('ORD-'.str_pad((string) $food->id, 4, '0', STR_PAD_LEFT), $food->code);
+        $this->assertMatchesRegularExpression('/^ORD-\d{4}-\d{2}\d{4}$/', $food->code);
     }
 
     public function test_a_waiter_cannot_mark_orders_ready_or_cancel_them(): void
@@ -465,10 +466,10 @@ class OrdersPageTest extends TestCase
             ->assertHasErrors(['cancelReason'])
             ->set('cancelReason', 'Customer left')
             ->call('confirmCancel')
-            ->assertHasNoErrors()
-            ->assertSee('Cancelled');
+            ->assertHasNoErrors();
 
         $this->assertSame('cancelled', $order->fresh()->status);
+        Livewire::test(CompletedOrders::class)->assertSee('Cancelled')->assertSee($order->code);
     }
 
     public function test_search_filters_the_board_by_name_phone_and_code(): void
@@ -476,14 +477,14 @@ class OrdersPageTest extends TestCase
         $waiter = $this->waiter();
         $service = app(OrderService::class);
         $service->place($waiter, 'Ama Mensah', '0245550001', [$this->beer => 1]);
-        $service->place($waiter, 'Kofi Boahen', '0205550002', [$this->beer => 1]);
+        $kofi = $service->place($waiter, 'Kofi Boahen', '0205550002', [$this->beer => 1]);
 
         $this->actingAs($waiter);
 
         Livewire::test(Orders::class)->assertSee('Ama Mensah')->assertSee('Kofi Boahen')
             ->set('searchTerm', 'kofi')->assertSee('Kofi Boahen')->assertDontSee('Ama Mensah')
             ->set('searchTerm', '024 555')->assertSee('Ama Mensah')->assertDontSee('Kofi Boahen')
-            ->set('searchTerm', 'ORD-0002')->assertSee('Kofi Boahen')->assertDontSee('Ama Mensah');
+            ->set('searchTerm', $kofi->code)->assertSee('Kofi Boahen')->assertDontSee('Ama Mensah');
     }
 
     public function test_completed_orders_are_listed_with_their_payment_method(): void
@@ -493,12 +494,13 @@ class OrdersPageTest extends TestCase
         $order = $service->markReady($this->order($waiter), $this->bartender());
         $service->closeWithCash($order, $waiter);
 
-        // The completed-orders strip is for people who can modify orders (bartender, managers), not waiters.
+        // Completed orders live on their own page. The waiter who took it sees it there.
         $this->actingAs($waiter);
         Livewire::test(Orders::class)->assertDontSee('Completed orders');
+        Livewire::test(CompletedOrders::class)->assertSee('Cash')->assertSee('Paid')->assertSee('60.00');
 
         $this->actingAs($this->bartender());
-        Livewire::test(Orders::class)->assertSee('Completed orders')->assertSee('Cash')->assertSee('Paid')->assertSee('60.00');
+        Livewire::test(CompletedOrders::class)->assertSee('Cash')->assertSee('Paid')->assertSee('60.00');
     }
 
     public function test_order_ids_held_by_the_component_cannot_be_changed_from_the_browser(): void
@@ -520,16 +522,16 @@ class OrdersPageTest extends TestCase
     public function test_search_ignores_case_so_it_also_works_on_postgresql(): void
     {
         $waiter = $this->waiter();
-        app(OrderService::class)->place($waiter, 'Kofi Boahen', '0205550002', [$this->beer => 1]);
+        $kofi = app(OrderService::class)->place($waiter, 'Kofi Boahen', '0205550002', [$this->beer => 1]);
         $this->actingAs($waiter);
 
         Livewire::test(Orders::class)->set('searchTerm', 'KOFI')->assertSee('Kofi Boahen')
-            ->set('searchTerm', 'ord-0001')->assertSee('Kofi Boahen');
+            ->set('searchTerm', strtolower($kofi->code))->assertSee('Kofi Boahen');
 
         $closed = app(OrderService::class)->markReady($this->order($waiter), $this->bartender());
         app(OrderService::class)->closeWithCash($closed, $waiter);
 
         $this->actingAs($this->bartender());
-        Livewire::test(Orders::class)->set('searchTerm', 'KWAME')->assertSee('Completed orders')->assertSee('Kwame Mensah');
+        Livewire::test(CompletedOrders::class)->set('searchTerm', 'KWAME')->assertSee('Kwame Mensah');
     }
 }

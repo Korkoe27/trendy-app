@@ -527,7 +527,7 @@
                     @forelse(array_slice($categoryPerformance, 0, 6) as $cat)
                     <div class="p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
                         <div class="flex items-center justify-between mb-2">
-                            <p class="text-sm font-medium text-gray-900">{{ $cat['category_name'] }}</p>
+                            <p class="text-sm font-medium text-gray-900 capitalize">{{ $cat['category_name'] }}</p>
                             <p class="text-sm font-semibold text-gray-900">GH₵ {{ number_format($cat['revenue'], 0) }}</p>
                         </div>
                         <div class="w-full bg-gray-200 rounded-full h-2 mt-2">

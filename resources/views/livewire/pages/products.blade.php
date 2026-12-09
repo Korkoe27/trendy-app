@@ -547,6 +547,29 @@
                                         </div>
                                         @endif
 
+                                        <!-- Menu picture (optional) -->
+                                        <div class="sm:col-span-2" data-testid="product-image">
+                                            <label for="image" class="block text-sm font-medium text-gray-700">Menu picture (optional)</label>
+                                            <div class="mt-1 flex items-center gap-3">
+                                                @if ($image && str_starts_with((string) $image->getMimeType(), 'image/'))
+                                                    <img src="{{ $image->temporaryUrl() }}" alt="" class="h-14 w-14 rounded-lg object-cover border">
+                                                @elseif ($productId && ($current = \App\Models\Product::withoutImageData()->whereKey($productId)->first())?->imageUrl())
+                                                    <img src="{{ $current->imageUrl() }}" alt="" loading="lazy" class="h-14 w-14 rounded-lg object-cover border">
+                                                @else
+                                                    <div class="h-14 w-14 rounded-lg bg-gray-100 border flex items-center justify-center text-xs text-gray-400">No photo</div>
+                                                @endif
+                                                <div class="flex-1">
+                                                    <input type="file" wire:model="image" id="image" accept="image/jpeg,image/png,image/webp"
+                                                        class="block w-full text-sm text-gray-600 file:mr-3 file:rounded-md file:border-0 file:bg-gray-100 file:px-3 file:py-2 file:text-sm file:font-medium hover:file:bg-gray-200">
+                                                    <p class="mt-1 text-xs text-gray-500">JPG, PNG or WebP, up to 2 MB.</p>
+                                                    @error('image')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                                                    @if ($productId && ($current ?? null))
+                                                        <button type="button" wire:click="removeImage({{ $productId }})" class="mt-1 text-xs font-semibold text-red-600 hover:underline">Remove picture</button>
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        </div>
+
                                         <!-- Status -->
                                         <div class="flex items-center">
                                             <input type="checkbox" wire:model="is_active" id="is_active"

@@ -258,37 +258,27 @@ class CoinRequestService
     // ------------------------------------------------------------------ opening and closing the night
 
     /**
-     * Requests are open from the opening hour (pricing.opens_at, 15:00) until the closing hour
-     * (pricing.day_ends_at, 03:00, when the business day rolls over), unless the bar closed the night
-     * by hand. This is the single source for the screen and for request().
+     * Requests are open all the time, until the bar closes the night by hand (CoinDay). There is no
+     * opening or closing hour. The business day still rolls over at pricing.day_ends_at, so each
+     * night's totals stay separate. This is the single source for the screen and for request().
      *
-     * @return array{open: bool, reason: ?string, date: Carbon, opens_at: Carbon, closed_by: ?string, closed_at: ?Carbon}
+     * @return array{open: bool, reason: ?string, date: Carbon, closed_by: ?string, closed_at: ?Carbon}
      */
     public function availability(?CarbonInterface $at = null): array
     {
         $at = $at ? Carbon::instance($at) : now();
         $date = $this->businessDate($at);
 
-        [$hour, $minute] = array_map('intval', explode(':', (string) config('pricing.opens_at', '15:00')) + [0, 0]);
-        $opensAt = $date->copy()->setTime($hour, $minute);
-
         $day = CoinDay::whereDate('business_date', $date->toDateString())->first();
 
-        $reason = null;
-
-        if ($day?->isClosed()) {
-            $reason = 'closed';
-        } elseif ($at->lt($opensAt)) {
-            $reason = 'before_opening';
-        }
+        $closed = (bool) $day?->isClosed();
 
         return [
-            'open' => $reason === null,
-            'reason' => $reason,
+            'open' => ! $closed,
+            'reason' => $closed ? 'closed' : null,
             'date' => $date,
-            'opens_at' => $opensAt,
-            'closed_by' => $day?->isClosed() ? $day->closed_by_name : null,
-            'closed_at' => $day?->isClosed() ? $day->closed_at : null,
+            'closed_by' => $closed ? $day->closed_by_name : null,
+            'closed_at' => $closed ? $day->closed_at : null,
         ];
     }
 
@@ -298,10 +288,6 @@ class CoinRequestService
     private function assertOpen(): void
     {
         $state = $this->availability();
-
-        if ($state['reason'] === 'before_opening') {
-            throw new \DomainException('Coin requests open at '.$state['opens_at']->format('g:i A').'.');
-        }
 
         if ($state['reason'] === 'closed') {
             throw new \DomainException('Coin requests are closed for tonight.');
@@ -324,10 +310,6 @@ class CoinRequestService
 
             if ($day->isClosed()) {
                 throw new \DomainException('Coin requests are already closed for tonight.');
-            }
-
-            if ($this->availability()['reason'] === 'before_opening') {
-                throw new \DomainException('Coin requests have not opened yet, so there is nothing to close.');
             }
 
             $waiting = CoinRequest::whereDate('business_date', $date->toDateString())

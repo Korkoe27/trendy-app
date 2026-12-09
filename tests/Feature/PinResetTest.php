@@ -85,7 +85,7 @@ class PinResetTest extends TestCase
         $this->post(route('pin.reset.update'), ['code' => $code, 'pin' => '905317', 'pin_confirmation' => '905317'])
             ->assertRedirect(route('login'));
 
-        $this->post('signin', ['phone' => '0241234567', 'pin' => '905317'])->assertRedirect('/');
+        $this->post('signin', ['phone' => '0241234567', 'pin' => '905317'])->assertRedirect(route('dashboard'));
         $this->assertDatabaseHas('activity_logs', ['user_id' => $this->user->id, 'action_type' => 'pin_reset']);
     }
 

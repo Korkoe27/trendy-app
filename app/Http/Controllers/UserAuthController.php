@@ -85,7 +85,7 @@ class UserAuthController extends Controller
             ]),
         ]);
 
-        return redirect('/')
+        return redirect()->route('dashboard')
             ->with('message', 'PIN changed successfully!');
     }
 
@@ -145,7 +145,7 @@ class UserAuthController extends Controller
                 ->with('warning', 'You must set a new PIN before continuing.');
         }
 
-        return redirect()->intended('/');
+        return redirect()->intended(route('dashboard'));
     }
 
     public function destroy(Request $request)

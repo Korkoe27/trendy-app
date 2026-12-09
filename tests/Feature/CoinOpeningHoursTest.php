@@ -15,7 +15,7 @@ use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
- * Coin requests open by themselves at the opening hour, the bar closes the night by hand, and every
+ * Coin requests are open all the time until the bar closes the night by hand, and every
  * business day gets an entry (with a detail window) for the bar and managers.
  */
 class CoinOpeningHoursTest extends TestCase
@@ -97,68 +97,28 @@ class CoinOpeningHoursTest extends TestCase
         return $this->coins->give($this->request($quantity, $by), $this->bartender);
     }
 
-    // ------------------------------------------------------------------ opening hours
+    // ------------------------------------------------------------------ no opening hours
 
-    public function test_requests_open_at_the_opening_hour_and_run_past_midnight(): void
+    public function test_requests_are_accepted_at_any_hour_with_no_opening_time(): void
     {
-        foreach (['2026-10-28 15:00:00', '2026-10-28 23:30:00', '2026-10-29 02:59:00'] as $moment) {
+        foreach (['2026-10-28 06:00:00', '2026-10-28 09:00:00', '2026-10-28 14:59:00', '2026-10-28 23:30:00', '2026-10-29 02:59:00', '2026-10-29 03:00:00', '2026-10-29 10:00:00'] as $moment) {
             Carbon::setTestNow($moment);
+
             $this->assertTrue($this->coins->availability()['open'], $moment);
             $this->request();
         }
 
-        // Everything above belongs to Wednesday's session.
-        $this->assertSame(3, CoinRequest::whereDate('business_date', '2026-10-28')->count());
+        $this->assertSame(7, CoinRequest::count());
     }
 
-    public function test_requests_are_refused_before_the_opening_hour_with_the_time_they_open(): void
-    {
-        foreach (['2026-10-28 09:00:00', '2026-10-28 14:59:00', '2026-10-29 03:00:00', '2026-10-29 10:00:00'] as $moment) {
-            Carbon::setTestNow($moment);
-
-            $state = $this->coins->availability();
-            $this->assertFalse($state['open'], $moment);
-            $this->assertSame('before_opening', $state['reason']);
-
-            try {
-                $this->request();
-                $this->fail("A request at {$moment} must be refused.");
-            } catch (\DomainException $e) {
-                $this->assertSame('Coin requests open at 3:00 PM.', $e->getMessage());
-            }
-        }
-
-        $this->assertSame(0, CoinRequest::count());
-    }
-
-    public function test_the_opening_hour_follows_the_setting(): void
-    {
-        config(['pricing.opens_at' => '18:00']);
-        Carbon::setTestNow('2026-10-28 17:59:00');
-
-        $this->assertFalse($this->coins->availability()['open']);
-
-        Carbon::setTestNow('2026-10-28 18:00:00');
-        $this->assertTrue($this->coins->availability()['open']);
-    }
-
-    public function test_the_screen_shows_when_requests_open_and_blocks_the_button(): void
+    public function test_the_screen_has_no_opening_time_and_takes_requests_at_any_hour(): void
     {
         Carbon::setTestNow('2026-10-28 10:00:00');
         $this->actingAs($this->attendant);
 
         Livewire::test(CoinRequests::class)
-            ->assertSeeHtml('data-testid="coin-not-open"')
-            ->assertSee('Opens at 3:00 PM')
-            ->set('customerName', 'Kojo')->call('requestCoins')
-            ->assertHasErrors('quantity');
-
-        $this->assertSame(0, CoinRequest::count());
-
-        Carbon::setTestNow('2026-10-28 15:00:00');
-
-        Livewire::test(CoinRequests::class)
             ->assertDontSeeHtml('data-testid="coin-not-open"')
+            ->assertDontSee('Opens at')
             ->assertSee('Requests open')
             ->set('customerName', 'Kojo')->call('requestCoins')
             ->assertHasNoErrors();
@@ -227,21 +187,15 @@ class CoinOpeningHoursTest extends TestCase
         Livewire::test(CoinRequests::class)->call('reopenNight')->assertForbidden();
     }
 
-    public function test_closing_twice_is_refused_and_a_night_that_has_not_opened_cannot_be_closed(): void
+    public function test_closing_twice_is_refused(): void
     {
-        Carbon::setTestNow('2026-10-28 10:00:00');
+        Carbon::setTestNow('2026-10-28 20:00:00');
 
-        try {
-            $this->coins->closeDay($this->bartender);
-            $this->fail('Nothing to close before opening.');
-        } catch (\DomainException $e) {
-            $this->assertStringContainsString('not opened yet', $e->getMessage());
-        }
-
-        Carbon::setTestNow('2026-10-28 21:00:00');
         $this->coins->closeDay($this->bartender);
 
+        $this->expectException(\DomainException::class);
         $this->expectExceptionMessage('already closed');
+
         $this->coins->closeDay($this->bartender);
     }
 

@@ -51,7 +51,7 @@ class SettingsPageTest extends TestCase
     public function test_the_sidebar_link_shows_for_everyone(): void
     {
         // On another page, so the match is the sidebar link and not the Settings page itself.
-        $this->get('/')->assertOk()->assertSee('href="'.route('settings').'"', false);
+        $this->get(route('dashboard'))->assertOk()->assertSee('href="'.route('settings').'"', false);
     }
 
     public function test_a_user_can_change_their_name(): void
@@ -108,7 +108,7 @@ class SettingsPageTest extends TestCase
         $this->assertStringNotContainsString('482913', $log->metadata);
 
         auth()->logout();
-        $this->post(route('signin'), ['phone' => '0241234567', 'pin' => '730194'])->assertRedirect('/');
+        $this->post(route('signin'), ['phone' => '0241234567', 'pin' => '730194'])->assertRedirect(route('dashboard'));
         $this->assertAuthenticatedAs($user);
     }
 

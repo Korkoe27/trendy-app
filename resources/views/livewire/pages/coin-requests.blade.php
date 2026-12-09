@@ -16,8 +16,6 @@
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-semibold bg-green-100 text-green-800 border-green-300" data-testid="coin-status">Requests open</span>
             @elseif ($availability['reason'] === 'closed')
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-semibold bg-red-100 text-red-800 border-red-300" data-testid="coin-status">Closed for tonight{{ $availability['closed_by'] ? ' by '.$availability['closed_by'] : '' }}{{ $availability['closed_at'] ? ' at '.$availability['closed_at']->format('H:i') : '' }}</span>
-            @else
-                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-semibold bg-gray-100 text-gray-700 border-gray-300" data-testid="coin-status">Opens at {{ $availability['opens_at']->format('g:i A') }}</span>
             @endif
 
             @if ($canClose && $availability['open'])
@@ -94,7 +92,7 @@
 
                 @unless ($availability['open'])
                     <div class="rounded-lg bg-gray-50 border border-gray-200 text-gray-700 px-3 py-2 text-sm" data-testid="coin-not-open">
-                        {{ $availability['reason'] === 'closed' ? 'Coin requests are closed for tonight.' : 'Coin requests open at '.$availability['opens_at']->format('g:i A').'.' }}
+                        Coin requests are closed for tonight.
                     </div>
                 @endunless
 

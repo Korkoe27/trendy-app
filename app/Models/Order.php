@@ -18,6 +18,13 @@ class Order extends Model
 
     public const STATUS_CANCELLED = 'cancelled';
 
+    /** An online order waiting for its mobile-money payment. Not on any board until it is paid. */
+    public const STATUS_AWAITING_PAYMENT = 'awaiting_payment';
+
+    public const CHANNEL_COUNTER = 'counter';
+
+    public const CHANNEL_ONLINE = 'online';
+
     /** Orders still on the board (not finished). */
     public const OPEN_STATUSES = [self::STATUS_PENDING, self::STATUS_READY, self::STATUS_SERVED];
 
@@ -73,19 +80,54 @@ class Order extends Model
         return (bool) ($user?->hasPermission('modify', 'order_debts') || $user?->hasPermission('modify', 'orders'));
     }
 
+    /**
+     * Online orders go only to the bartender (orders, modify), order admins (order_debts, modify)
+     * and kitchen staff (kitchen, view). Everyone else, waiters included, never sees them.
+     */
+    public static function canSeeOnline(?User $user): bool
+    {
+        return (bool) ($user?->hasPermission('modify', 'orders')
+            || $user?->hasPermission('modify', 'order_debts')
+            || $user?->hasPermission('view', 'kitchen'));
+    }
+
+    /**
+     * In-person orders: admins, managers and the bartender see all; a waiter sees the ones they took.
+     * Online orders: see canSeeOnline().
+     */
     public function scopeVisibleTo($query, ?User $user)
     {
-        if (self::seesAll($user)) {
-            return $query;
+        if (! $user) {
+            return $query->whereRaw('1 = 0');
         }
 
-        return $user ? $query->where('taken_by', $user->id) : $query->whereRaw('1 = 0');
+        return $query->where(function ($q) use ($user) {
+            $q->where(function ($counter) use ($user) {
+                $counter->where('channel', '!=', self::CHANNEL_ONLINE);
+
+                if (! self::seesAll($user)) {
+                    $counter->where('taken_by', $user->id);
+                }
+            });
+
+            if (self::canSeeOnline($user)) {
+                $q->orWhere('channel', self::CHANNEL_ONLINE);
+            }
+        });
     }
 
     public function canBeSeenBy(?User $user): bool
     {
+        if (! $user) {
+            return false;
+        }
+
+        if ($this->isOnline()) {
+            return self::canSeeOnline($user);
+        }
+
         return self::seesAll($user)
-            || ($user && $this->taken_by !== null && (int) $this->taken_by === (int) $user->id);
+            || ($this->taken_by !== null && (int) $this->taken_by === (int) $user->id);
     }
 
     public function scopeUnpaid($query)
@@ -96,6 +138,11 @@ class Order extends Model
     public function isOpen(): bool
     {
         return in_array($this->status, self::OPEN_STATUSES, true);
+    }
+
+    public function isOnline(): bool
+    {
+        return $this->channel === self::CHANNEL_ONLINE;
     }
 
     public function isPaid(): bool

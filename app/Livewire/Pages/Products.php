@@ -9,7 +9,7 @@ use App\Models\Product;
 use App\Models\Stock;
 use App\Services\PriceService;
 use App\Support\SessionClock;
-use Illuminate\Support\Facades\{Auth,Log};
+use Illuminate\Support\Facades\{Auth,Log,Storage};
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Livewire\WithoutUrlPagination;
@@ -53,6 +53,9 @@ class Products extends Component
     public $daily_coins = '';
 
     public $is_active = true;
+
+    /** Optional menu picture, uploaded from the edit form. */
+    public $image;
 
     public $editModal = false;
 
@@ -598,7 +601,7 @@ class Products extends Component
 
     public function getFilteredProductsProperty()
     {
-        $query = Product::with(['category', 'stocks'])
+        $query = Product::withoutImageData()->with(['category', 'stocks'])
             ->when($this->searchTerm, fn ($q) => $q->where(function ($qq) {
                 $qq->where('name', 'like', '%'.$this->searchTerm.'%')
                     ->orWhere('sku', 'like', '%'.$this->searchTerm.'%');
@@ -686,6 +689,7 @@ class Products extends Component
             $this->stock_limit = $product->stock_limit;
             $this->daily_coins = $product->daily_coins;
             $this->is_active = $product->is_active;
+            $this->image = null;
             $this->editModal = true;
         }
     }
@@ -694,6 +698,7 @@ class Products extends Component
     {
         $this->validate();
         $this->validate(['daily_coins' => 'nullable|integer|min:1|max:100000']);
+        $this->validate(['image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048']);
 
         $isGame = in_array((int) $this->category_id, Categories::gamesIds(), true);
         $isDrink = in_array((int) $this->category_id, Categories::stockedIds(), true);
@@ -707,7 +712,7 @@ class Products extends Component
         $product = Product::find($this->productId);
 
         if ($product) {
-            $product->update([
+            $data = [
                 'name' => $this->name,
                 'category_id' => $this->category_id,
                 'barcode' => $this->barcode,
@@ -716,7 +721,17 @@ class Products extends Component
                 'stock_limit' => $isDrink && $this->stock_limit !== '' ? $this->stock_limit : null,
                 'daily_coins' => $isGame ? (int) $this->daily_coins : null,
                 'is_active' => $this->is_active,
-            ]);
+            ];
+
+            if ($this->image) {
+                $picture = \App\Support\ProductImage::fromFile($this->image->getRealPath());
+                $this->deleteImageFile($product->image_path);
+                $data['image_data'] = $picture['data'];
+                $data['image_mime'] = $picture['mime'];
+                $data['image_path'] = null;
+            }
+
+            $product->update($data);
 
             $this->closeEditModal();
             $this->dispatch('productUpdated');
@@ -744,10 +759,32 @@ class Products extends Component
         ]);
     }
 
+    /** Take the menu picture off a product (the menu shows a placeholder instead). */
+    public function removeImage(int $productId): void
+    {
+        abort_unless(Auth::user()?->hasPermission('modify', 'products'), 403);
+
+        $product = Product::find($productId);
+
+        if ($product && ($product->image_data !== null || $product->image_path)) {
+            $this->deleteImageFile($product->image_path);
+            $product->update(['image_path' => null, 'image_data' => null, 'image_mime' => null]);
+            session()->flash('message', 'Picture removed.');
+        }
+    }
+
+    private function deleteImageFile(?string $path): void
+    {
+        // Only files inside products/ are ever deleted; anything else in the path column is left alone.
+        if ($path && str_starts_with($path, 'products/')) {
+            Storage::disk('public')->delete($path);
+        }
+    }
+
     public function closeEditModal()
     {
         $this->editModal = false;
-        $this->reset(['name', 'units_per_box', 'category_id', 'barcode', 'selling_price', 'stock_limit', 'daily_coins', 'is_active']);
+        $this->reset(['name', 'units_per_box', 'category_id', 'barcode', 'selling_price', 'stock_limit', 'daily_coins', 'is_active', 'image']);
         $this->resetValidation();
     }
 
