@@ -596,6 +596,36 @@ class OnlineOrderingTest extends TestCase
         $this->get($url)->assertOk()->assertSee('Order again')->assertSee('data-testid="reorder-form"', false);
     }
 
+    public function test_menu_items_not_ordered_do_not_count_towards_the_line_limit(): void
+    {
+        config(['online_orders.max_lines' => 3]);
+        $category = DB::table('products')->where('id', $this->beer)->value('category_id');
+        $items = [$this->beer => 2];
+        for ($i = 1; $i <= 10; $i++) {
+            $items[$this->product($category, 'Extra '.$i, 10)] = 0;
+        }
+        $this->paystackInitializes();
+
+        $this->submit(['items' => $items])->assertRedirect('https://checkout.paystack.test/abc');
+        $this->assertSame(1, Order::where('channel', Order::CHANNEL_ONLINE)->count());
+    }
+
+    public function test_an_order_with_more_items_than_the_limit_is_refused_with_a_clear_message(): void
+    {
+        config(['online_orders.max_lines' => 2]);
+        $category = DB::table('products')->where('id', $this->beer)->value('category_id');
+        $items = [$this->beer => 1, $this->jollof => 1, $this->product($category, 'Extra', 10) => 1];
+
+        $this->submit(['items' => $items])->assertSessionHasErrors(['order' => 'An online order can have at most 2 different items. Remove some and try again.']);
+        $this->assertSame(0, Order::where('channel', Order::CHANNEL_ONLINE)->count());
+    }
+
+    public function test_an_order_with_no_items_is_refused_with_a_clear_message(): void
+    {
+        $this->submit(['items' => [$this->beer => 0, $this->jollof => 0]])
+            ->assertSessionHasErrors(['order' => 'Add at least one item to your order.']);
+    }
+
     public function test_the_tracking_page_confirms_a_payment_that_was_missed_by_the_webhook(): void
     {
         $order = $this->onlineOrder([$this->beer => 1]);

@@ -103,7 +103,9 @@ class OnlineOrderController extends Controller
             'fulfilment' => ['required', 'in:pickup,delivery'],
             'address' => ['required_if:fulfilment,delivery', 'nullable', 'string', 'max:300'],
             'notes' => ['nullable', 'string', 'max:300'],
-            'items' => ['required', 'array', 'min:1', 'max:'.(int) config('online_orders.max_lines', 30)],
+            // The form sends a quantity for every menu item, most of them 0. The line limit is checked below,
+            // on the items actually ordered.
+            'items' => ['required', 'array'],
             'items.*' => ['nullable', 'integer', 'min:0', 'max:200'],
         ], [
             'items.required' => 'Add at least one item to your order.',
@@ -117,6 +119,14 @@ class OnlineOrderController extends Controller
             ->filter(fn ($qty) => (int) $qty > 0)
             ->mapWithKeys(fn ($qty, $productId) => [(int) $productId => (int) $qty])
             ->all();
+
+        if ($items === []) {
+            return back()->withInput()->withErrors(['order' => 'Add at least one item to your order.']);
+        }
+
+        if (count($items) > (int) config('online_orders.max_lines', 30)) {
+            return back()->withInput()->withErrors(['order' => 'An online order can have at most '.config('online_orders.max_lines', 30).' different items. Remove some and try again.']);
+        }
 
         try {
             $result = $this->online->placeAndStartPayment($validated, $items, $request->ip(), $request->cookie('online_device'));
