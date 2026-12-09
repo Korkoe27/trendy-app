@@ -43,7 +43,7 @@
         </p>
 
         <h1 class="mt-3 text-4xl font-extrabold leading-tight sm:text-5xl md:text-6xl">Order your</h1>
-        <p class="text-3xl font-light leading-tight sm:text-4xl md:text-5xl max-md:text-white">favourite Foods</p>
+        <p class="text-3xl font-light leading-tight sm:text-4xl max-md:px-3 max-md:py-2 max-md:rounded-full max-md:bg-black/10 backdrop-blur-md md:text-5xl max-md:text-white">favourite Foods</p>
 
         <p class="mt-3 max-w-md text-sm text-slate-800">
             Fresh food and cold drinks from our kitchen and bar. Pay with mobile money and collect it or have it delivered.
