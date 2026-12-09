@@ -36,7 +36,7 @@
 <main class="relative z-10 flex-1 min-h-0 w-11/12 max-w-[1440px] mx-auto grid grid-cols-1 md:grid-cols-2 items-center gap-4">
 
 
-    <div class="relative order-2 md:order-1 md:col-start-1 md:row-start-1 pt-[52%] md:pt-0">
+    <div class="relative order-2 md:order-1 md:col-start-1 md:row-start-1 pt-[52%] max-md:z-5 md:pt-0">
         <p class="inline-flex items-center gap-2 rounded-full bg-white/80 px-3 py-1 text-xs font-medium shadow-sm" data-testid="ordering-status">
             <span class="h-2 w-2 rounded-full {{ $enabled ? 'bg-green-500' : 'bg-gray-400' }}"></span>
             {{ $enabled ? 'Ordering is open now' : 'Ordering is closed right now' }}
