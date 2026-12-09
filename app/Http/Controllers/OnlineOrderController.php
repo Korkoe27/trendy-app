@@ -19,7 +19,9 @@ class OnlineOrderController extends Controller
     public function welcome(): View
     {
         // The slider shows foods the customer can order right now, with their prices.
+        // Food only: drinks are on the menu, but the slider is for food.
         $featured = $this->online->menu()
+            ->filter(fn (array $section) => $section['food'])
             ->flatMap(fn (array $section) => $section['items'])
             ->reject(fn (array $item) => $item['sold_out'])
             ->take(8)

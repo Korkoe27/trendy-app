@@ -122,10 +122,13 @@ class OnlineOrderService
 
         $quotes = $this->prices->quotesNow($products);
 
+        $foodIds = Categories::foodIds();
+
         return $products
             ->groupBy(fn (Product $product) => $product->category?->name ?? 'Other')
             ->map(fn (Collection $group, string $category) => [
                 'category' => $category,
+                'food' => in_array((int) $group->first()->category_id, $foodIds, true),
                 'items' => $group->map(fn (Product $product) => [
                     'id' => $product->id,
                     'name' => $product->name,
@@ -134,7 +137,8 @@ class OnlineOrderService
                     'sold_out' => $product->isUnavailable(),
                 ])->values()->all(),
             ])
-            ->sortKeys()
+            // Food first, then everything else (drinks), each group alphabetically.
+            ->sortBy(fn (array $section) => ($section['food'] ? '0' : '1').$section['category'])
             ->values();
     }
 

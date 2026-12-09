@@ -492,9 +492,21 @@ class OnlineOrderingTest extends TestCase
 
     public function test_the_home_page_slider_shows_available_foods_with_prices(): void
     {
-        $name = Product::find($this->beer)->name;
+        $name = Product::find($this->jollof)->name;
 
         $this->get('/')->assertOk()->assertSee($name)->assertSee('GH₵');
+    }
+
+    public function test_the_home_page_slider_shows_food_and_not_drinks(): void
+    {
+        $this->get('/')->assertOk()->assertSee('Jollof Rice')->assertDontSee('Club Beer');
+    }
+
+    public function test_the_menu_lists_food_before_drinks(): void
+    {
+        $html = $this->get('/order')->assertOk()->getContent();
+
+        $this->assertLessThan(strpos($html, 'Club Beer'), strpos($html, 'Jollof Rice'));
     }
 
     public function test_the_track_order_form_lives_on_the_ordering_page(): void

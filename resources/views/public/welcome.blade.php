@@ -84,7 +84,7 @@
         <section class="order-3 md:col-span-1 md:col-start-1 capitalize md:row-start-2 w-full relative" aria-label="Available foods">
             <div class="flex items-center gap-2 w-full">
                 <button type="button" data-slide="-1" class="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-white shadow hover:bg-gray-50" aria-label="Previous">&#8249;</button>
-                <div data-slider class="flex flex-1 gap-3 overflow-x-auto scroll-smooth w-full snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <div data-slider class="flex flex-1 gap-3 overflow-x-auto scroll-smooth w-fit snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     @foreach ($featured as $item)
                         @php($tones = ['bg-lime-100', 'bg-pink-100', 'bg-orange-100', 'bg-sky-100'])
                         <div class="snap-start flex w-28 flex-none flex-col items-center rounded-3xl {{ $tones[$loop->index % 4] }} p-3 text-center shadow-sm" data-testid="featured-item" data-cart-item="{{ $item['id'] }}">
