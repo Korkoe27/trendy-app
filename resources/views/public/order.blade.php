@@ -70,7 +70,13 @@
                 </div>
             @endif
 
-            <h2 class="mt-8 text-lg font-bold">Popular dishes</h2>
+            <div class="mt-8 flex items-center justify-between gap-3">
+                <h2 class="text-lg font-bold">Food and drinks</h2>
+                <a href="#checkout" class="inline-flex flex-none items-center gap-1.5 rounded-full bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-black lg:hidden" data-testid="go-to-checkout">
+                    Checkout
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m0 0l-6-6m6 6l6-6"/></svg>
+                </a>
+            </div>
 
             @forelse ($menu as $section)
                 @php($categorySlug = \Illuminate\Support\Str::slug($section['category']))
@@ -375,6 +381,11 @@
 
     const orderForm = document.getElementById('order-form');
 
+    // A reload clears the cart. Moving between pages keeps it.
+    if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+        localStorage.removeItem(CART_KEY);
+    }
+
     // A submitted order clears the cart. If the server sent the form back with errors, the cart comes back.
     orderForm.addEventListener('submit', () => {
         localStorage.setItem(CART_BACKUP_KEY, JSON.stringify(readCart(CART_KEY)));
@@ -390,6 +401,12 @@
     const restore = Object.keys(reorder).length > 0 ? reorder : readCart(CART_KEY);
     Object.entries(restore).forEach(([id, qty]) => {
         if (details[id]) setQty(id, qty);
+    });
+
+    // The checkout button scrolls smoothly down to the order summary.
+    document.querySelector('[data-testid="go-to-checkout"]')?.addEventListener('click', (event) => {
+        event.preventDefault();
+        document.getElementById('checkout').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
 
     syncAddress();

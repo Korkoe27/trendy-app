@@ -24,13 +24,14 @@
         </a>
 
         <a href="{{ route('online.menu') }}"
-           class="flex h-10 w-14 items-center justify-center rounded-full bg-black text-white"
+           class="flex h-10 w-10 items-center justify-center mr-2 rounded-full bg-black text-white"
            data-menu-close
            aria-label="Cart">
             <svg class="block size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 3h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L21 7H6"/>
                 <circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>
             </svg>
+            <span class="absolute right-1 top-1 hidden min-w-5 z-60 rounded-full bg-orange-500 px-1 text-center text-xs font-bold leading-5 text-white" data-cart-badge>0</span>
         </a>
     </div>
 

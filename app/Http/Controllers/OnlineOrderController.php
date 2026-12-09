@@ -28,6 +28,7 @@ class OnlineOrderController extends Controller
         return view('public.welcome', [
             'enabled' => $this->online->isEnabled(),
             'featured' => $featured,
+            'maxLines' => (int) config('online_orders.max_lines', 30),
         ]);
     }
 
