@@ -9,7 +9,7 @@
 <body class="font-sans antialiased bg-[#f6f6f4] text-gray-900 min-h-screen pb-28 md:pb-10">
 
 <div class="mx-auto max-w-[1280px] p-3 md:p-6">
-    <form method="POST" action="{{ route('online.store') }}" id="order-form"
+    <form method="POST" action="{{ route('online.store') }}" id="order-form" data-has-errors="{{ $errors->any() ? '1' : '0' }}"
           class="rounded-3xl bg-white shadow-sm border border-gray-200 lg:grid lg:grid-cols-[minmax(0,1fr)_380px]">
         @csrf
 
@@ -255,7 +255,24 @@
 
     const money = (value) => value.toFixed(2);
 
+    // The cart survives moving between pages: it is kept in this browser until the order is submitted.
+    const CART_KEY = 'trendy_cart';
+    const CART_BACKUP_KEY = 'trendy_cart_backup';
+    const readCart = (key) => {
+        try { return JSON.parse(localStorage.getItem(key)) || {}; } catch (e) { return {}; }
+    };
+    const saveCart = () => {
+        const saved = Object.fromEntries(Object.entries(quantities).filter(([, qty]) => qty > 0));
+        localStorage.setItem(CART_KEY, JSON.stringify(saved));
+    };
+    const setQty = (id, qty) => {
+        quantities[id] = Math.min(200, Math.max(0, parseInt(qty, 10) || 0));
+        document.querySelector(`[data-count="${id}"]`).textContent = quantities[id];
+        document.querySelector(`[data-input="${id}"]`).value = quantities[id];
+    };
+
     const refresh = () => {
+        saveCart();
         let count = 0;
         let total = 0;
         let lines = 0;
@@ -321,9 +338,7 @@
         quantities[id] = 0;
 
         button.addEventListener('click', () => {
-            quantities[id] = Math.min(200, Math.max(0, quantities[id] + parseInt(button.dataset.step, 10)));
-            document.querySelector(`[data-count="${id}"]`).textContent = quantities[id];
-            document.querySelector(`[data-input="${id}"]`).value = quantities[id];
+            setQty(id, quantities[id] + parseInt(button.dataset.step, 10));
             refresh();
         });
     });
@@ -358,11 +373,23 @@
     search?.addEventListener('input', applyFilters);
     fulfilment.forEach((radio) => radio.addEventListener('change', syncAddress));
 
-    // Order again: press the + button for each item that was in the earlier order.
+    const orderForm = document.getElementById('order-form');
+
+    // A submitted order clears the cart. If the server sent the form back with errors, the cart comes back.
+    orderForm.addEventListener('submit', () => {
+        localStorage.setItem(CART_BACKUP_KEY, JSON.stringify(readCart(CART_KEY)));
+        localStorage.removeItem(CART_KEY);
+    });
+    if (orderForm.dataset.hasErrors === '1') {
+        localStorage.setItem(CART_KEY, JSON.stringify(readCart(CART_BACKUP_KEY)));
+    }
+    localStorage.removeItem(CART_BACKUP_KEY);
+
+    // Order again replaces the saved cart with the items of the earlier order.
     const reorder = @json($reorder);
-    Object.entries(reorder).forEach(([id, qty]) => {
-        const add = document.querySelector(`[data-step="1"][data-id="${id}"]`);
-        for (let i = 0; i < qty && add; i++) add.click();
+    const restore = Object.keys(reorder).length > 0 ? reorder : readCart(CART_KEY);
+    Object.entries(restore).forEach(([id, qty]) => {
+        if (details[id]) setQty(id, qty);
     });
 
     syncAddress();
