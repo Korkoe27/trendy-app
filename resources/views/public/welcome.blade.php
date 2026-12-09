@@ -75,7 +75,7 @@
 
     {{-- The food, placed on the arch. --}}
     <img src="{{ asset('assets/fried-rice.png') }}" alt="Fried rice"
-         class="absolute left-1/2 top-[14%] w-[64vw] max-w-[360px] -translate-x-1/2 drop-shadow-2xl order-1 md:left-auto md:right-[-6%] md:top-1/3 xl:top-1/2 md:w-[40vw] md:max-w-[620px] md:-translate-y-1/2 md:translate-x-0 lg:z-20">
+         class="absolute left-1/2 top-[14%] w-[64vw] max-w-[360px] -translate-x-1/2 drop-shadow-2xl order-1 md:left-auto md:right-[-6%] md:top-1/3 xl:top-1/2 md:w-[40vw] md:max-w-[620px] md:-translate-y-1/2 md:translate-x-0 z-1 lg:z-20">
 
     {{-- Available foods with prices. --}}
     @if ($featured->isNotEmpty())
