@@ -277,6 +277,20 @@
         document.querySelector(`[data-input="${id}"]`).value = quantities[id];
     };
 
+    // The − and + buttons in the checkout list change the same quantity as the menu cards.
+    const stepButton = (id, step, name) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = step > 0 ? '+' : '−';
+        button.className = 'flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold hover:bg-gray-100';
+        button.setAttribute('aria-label', (step > 0 ? 'Add one ' : 'Remove one ') + name);
+        button.addEventListener('click', () => {
+            setQty(id, quantities[id] + step);
+            refresh();
+        });
+        return button;
+    };
+
     const refresh = () => {
         saveCart();
         let count = 0;
@@ -317,7 +331,14 @@
                 lineTotal.className = 'text-sm font-bold';
                 lineTotal.textContent = 'GH₵ ' + money(quantities[id] * d.price);
 
-                li.append(thumb, info, lineTotal);
+                const controls = document.createElement('div');
+                controls.className = 'flex flex-none items-center gap-0.5 rounded-full border border-gray-200 bg-white p-0.5';
+                const count = document.createElement('span');
+                count.className = 'min-w-5 text-center text-xs font-bold';
+                count.textContent = quantities[id];
+                controls.append(stepButton(id, -1, d.name), count, stepButton(id, 1, d.name));
+
+                li.append(thumb, info, controls, lineTotal);
                 cartLines.append(li);
             });
         }
