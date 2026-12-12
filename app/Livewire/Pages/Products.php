@@ -698,7 +698,7 @@ class Products extends Component
     {
         $this->validate();
         $this->validate(['daily_coins' => 'nullable|integer|min:1|max:100000']);
-        $this->validate(['image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048']);
+        $this->validate(['image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:10240']);
 
         $isGame = in_array((int) $this->category_id, Categories::gamesIds(), true);
         $isDrink = in_array((int) $this->category_id, Categories::stockedIds(), true);
@@ -724,7 +724,14 @@ class Products extends Component
             ];
 
             if ($this->image) {
-                $picture = \App\Support\ProductImage::fromFile($this->image->getRealPath());
+                try {
+                    $picture = \App\Support\ProductImage::fromFile($this->image->getRealPath());
+                } catch (\RuntimeException) {
+                    $this->addError('image', 'This picture could not be read. Save it again as a JPG or PNG, or try another photo.');
+
+                    return;
+                }
+
                 $this->deleteImageFile($product->image_path);
                 $data['image_data'] = $picture['data'];
                 $data['image_mime'] = $picture['mime'];

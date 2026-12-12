@@ -10,6 +10,8 @@ use App\Models\OrderPayment;
 use App\Models\Product;
 use App\Models\User;
 use App\Support\Phone;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
@@ -862,10 +864,10 @@ class OrderService
         $lock = null;
 
         try {
-            $lock = $this->cache()->lock('order:'.$order->id, config('orders.lock_seconds', 10));
+            $lock = $this->lock('order:'.$order->id);
             $lock->block($this->lockWaitSeconds);
         } catch (LockTimeoutException) {
-            throw new \DomainException('Someone else is updating this order. Please try again in a moment.');
+            throw new \DomainException('Someone else is updating this order. Please wait 5 seconds, then try again.');
         } catch (\Throwable $e) {
             // Redis (or the lock store) is down: carry on, the database row lock still protects the order.
             Log::warning('Order lock unavailable, relying on the database lock.', ['error' => $e->getMessage()]);
@@ -895,15 +897,15 @@ class OrderService
      * Serialises "has this customer got an open tab?" so two waiters ordering for the same customer
      * at once cannot create two tabs. Null when Redis is down: same posture as locked().
      */
-    private function customerLock(string $phone): ?\Illuminate\Contracts\Cache\Lock
+    private function customerLock(string $phone): ?Lock
     {
         try {
-            $lock = $this->cache()->lock('order-customer:'.$phone, config('orders.lock_seconds', 10));
+            $lock = $this->lock('order-customer:'.$phone);
             $lock->block($this->lockWaitSeconds);
 
             return $lock;
         } catch (LockTimeoutException) {
-            throw new \DomainException('Someone else is placing an order for this customer. Please try again in a moment.');
+            throw new \DomainException('Someone else is placing an order for this customer. Please wait 5 seconds, then try again.');
         } catch (\Throwable $e) {
             Log::warning('Customer lock unavailable, carrying on without it.', ['error' => $e->getMessage()]);
 
@@ -915,6 +917,18 @@ class OrderService
     private function cache(): Repository
     {
         return Cache::store(config('orders.cache_store'));
+    }
+
+    /** An atomic lock from the orders store. Throws if that store cannot lock, which callers treat like Redis being down. */
+    private function lock(string $name): Lock
+    {
+        $store = $this->cache()->getStore();
+
+        if (! $store instanceof LockProvider) {
+            throw new \RuntimeException('The orders cache store ['.get_class($store).'] does not support locks.');
+        }
+
+        return $store->lock($name, config('orders.lock_seconds', 10));
     }
 
     private function buildBoard(): array

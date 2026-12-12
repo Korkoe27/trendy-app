@@ -461,7 +461,7 @@ class OnlineOrderingTest extends TestCase
 
         $order->refresh();
         $this->assertSame(Order::STATUS_CANCELLED, $order->status);
-        $this->assertSame('Payment not completed in time.', $order->cancel_reason);
+        $this->assertSame('Payment was not completed within 30 minutes.', $order->cancel_reason);
         // Paystack reported the payment as abandoned, so the attempt is failed; nothing is left open.
         $this->assertSame(0, OrderPayment::where('order_id', $order->id)->active()->count());
     }
@@ -638,6 +638,19 @@ class OnlineOrderingTest extends TestCase
             ->assertSessionHasErrors(['order' => 'Add at least one item to your order.']);
     }
 
+    public function test_a_second_order_says_how_long_the_first_one_has_been_waiting_and_how_long_to_pay(): void
+    {
+        config(['online_orders.limits.phone_open' => 1]);
+        Order::create([
+            'code' => 'ONL-2026-11001', 'channel' => Order::CHANNEL_ONLINE, 'fulfilment' => 'pickup',
+            'customer_name' => 'Kwame', 'customer_phone' => '+233241234567', 'status' => Order::STATUS_AWAITING_PAYMENT,
+            'payment_status' => Order::PAYMENT_UNPAID, 'taken_by' => null, 'taken_by_name' => 'Online order', 'total' => 25,
+            'tracking_token' => str_repeat('a', 48), 'created_at' => now()->subMinutes(5), 'updated_at' => now()->subMinutes(5),
+        ]);
+
+        $this->submit()->assertSessionHasErrors(['order' => 'Your order ONL-2026-11001 was placed 5 minutes ago and is waiting for payment. Pay within 25 minutes or it is cancelled. You can place another order after that.']);
+    }
+
     public function test_the_tracking_page_confirms_a_payment_that_was_missed_by_the_webhook(): void
     {
         $order = $this->onlineOrder([$this->beer => 1]);
@@ -781,7 +794,7 @@ class OnlineOrderingTest extends TestCase
 
     // ------------------------------------------------------------------ menu images
 
-    public function test_a_picture_must_be_an_image_under_two_megabytes(): void
+    public function test_a_picture_must_be_a_jpg_png_or_webp_image_under_ten_megabytes(): void
     {
         \Illuminate\Support\Facades\Storage::fake('public');
         $this->actingAs($this->manager);

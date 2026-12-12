@@ -7,6 +7,7 @@ use App\Exports\AnalyticsMultiSheetExport;
 use App\Services\DebtLedger;
 use App\Services\FoodstuffFrequency;
 use App\Services\OrderStatistics;
+use App\Services\SalesChannelStatistics;
 use Carbon\Carbon;
 use Livewire\Component;
 use Illuminate\Support\Facades\DB;
@@ -110,6 +111,20 @@ public $chartsLoaded = false;
     public $dailyLossesData = []; // NEW
     public $paymentMethodDistribution = [];
 
+    // Sales by channel: in-person drinks and food, and online orders (food and drinks)
+    /** @var array<string, float|int|null> */
+    public array $channelSales = [];
+    /** @var array<string, float|int|null> the same period before, for comparison */
+    public array $channelSalesPrevious = [];
+    /** @var array<string, float|int|null> growth % per channel figure, against the period before */
+    public array $channelGrowth = [];
+    /** @var array<string, mixed> online orders in detail: hours, days, fulfilment, customers, products */
+    public array $onlineDetail = [];
+    /** @var list<array{date: string, in_person: float, online: float, online_orders: int}> */
+    public array $channelDaily = [];
+    /** @var list<string> */
+    public array $channelHighlights = [];
+
     // Staff and customer performance (from orders)
     public $waiterPerformance = [];
     public $barPerformance = [];
@@ -166,6 +181,7 @@ public function loadMetrics()
     $this->calculateLossMetrics();
     $this->calculateFoodSalesMetrics();
     $this->calculateFoodProfitMetrics();
+    $this->calculateChannelMetrics();
     $this->calculateInventoryMetrics();
     $this->calculateGrowthRates();
 
@@ -1112,6 +1128,33 @@ private function calculateGrowthRates()
     ]);
 }
 
+
+    /** In-person and online sales for the period, with the period before for comparison. */
+    private function calculateChannelMetrics(): void
+    {
+        $channels = app(SalesChannelStatistics::class);
+
+        $start = Carbon::parse($this->startDate);
+        $days = max(1, $start->diffInDays($this->endDate) + 1);
+        $previousStart = $start->copy()->subDays($days)->toDateString();
+        $previousEnd = $start->copy()->subDay()->toDateString();
+
+        $report = $channels->report($this->startDate, $this->endDate);
+
+        $this->channelSales = $report['split'];
+        $this->onlineDetail = $report['online'];
+        $this->channelDaily = $report['daily'];
+        $this->channelSalesPrevious = $channels->split($previousStart, $previousEnd);
+        $this->channelHighlights = $channels->highlights($this->channelSales, $this->onlineDetail);
+
+        $this->channelGrowth = [];
+        foreach (['total', 'in_person', 'online', 'online_food', 'online_drinks', 'drinks_in_person', 'food_in_person', 'online_orders', 'in_person_orders'] as $key) {
+            $this->channelGrowth[$key] = $this->calculateGrowthPercentage(
+                (float) $this->channelSales[$key],
+                (float) $this->channelSalesPrevious[$key],
+            );
+        }
+    }
 
     private function calculateGrowthPercentage($current, $previous)
     {

@@ -155,6 +155,7 @@ class OnlineOrderController extends Controller
             'order' => $order->load('items'),
             'token' => (string) $request->query('t'),
             'canPay' => $order->status === Order::STATUS_AWAITING_PAYMENT,
+            'minutesToPay' => $this->online->minutesToPay($order),
             'canReorder' => in_array($order->status, [Order::STATUS_CLOSED, Order::STATUS_CANCELLED], true) && $this->online->isEnabled(),
         ]);
     }

@@ -29,7 +29,7 @@
 <main class="max-w-xl mx-auto px-4 py-6 space-y-6">
     @if ($order->status === \App\Models\Order::STATUS_AWAITING_PAYMENT)
         <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 text-sm" data-testid="awaiting-payment">
-            Waiting for your MoMo payment of GH₵ {{ number_format((float) $order->total, 2) }}. Approve the prompt on your phone. This page updates on its own.
+            Waiting for your MoMo payment of GH₵ {{ number_format((float) $order->total, 2) }}. Approve the prompt on your phone within {{ $minutesToPay }} {{ $minutesToPay === 1 ? 'minute' : 'minutes' }}, or this order is cancelled. This page updates on its own.
         </div>
         @if ($canPay)
             <form method="POST" action="{{ route('online.pay', ['code' => $order->code]) }}" class="space-y-2">

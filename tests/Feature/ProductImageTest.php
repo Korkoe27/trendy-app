@@ -76,6 +76,49 @@ class ProductImageTest extends TestCase
         $this->assertSame(300, $info[1]);
     }
 
+    public function test_a_large_phone_jpeg_is_accepted(): void
+    {
+        $beer = $this->beer();
+        $this->actingAs($this->userWith(['products' => ['view', 'modify']], 'Stock Keeper'));
+
+        Livewire::test(Products::class)
+            ->call('editProduct', $beer->id)
+            ->set('image', UploadedFile::fake()->image('phone.jpg', 4000, 3000)->size(4000))
+            ->call('updateProduct')
+            ->assertHasNoErrors();
+
+        $this->assertSame('image/webp', $beer->fresh()->image_mime);
+    }
+
+    public function test_a_picture_over_ten_megabytes_is_refused(): void
+    {
+        $beer = $this->beer();
+        $this->actingAs($this->userWith(['products' => ['view', 'modify']], 'Stock Keeper'));
+
+        Livewire::test(Products::class)
+            ->call('editProduct', $beer->id)
+            ->set('image', UploadedFile::fake()->image('huge.jpg')->size(11000))
+            ->call('updateProduct')
+            ->assertHasErrors(['image']);
+    }
+
+    public function test_a_broken_jpeg_shows_a_message_on_the_picture_field(): void
+    {
+        $beer = $this->beer();
+        $this->actingAs($this->userWith(['products' => ['view', 'modify']], 'Stock Keeper'));
+
+        // Starts like a JPEG but the body is garbage, so it cannot be read.
+        $broken = UploadedFile::fake()->createWithContent('broken.jpg', "\xFF\xD8\xFF\xE0".str_repeat("\x00", 200));
+
+        Livewire::test(Products::class)
+            ->call('editProduct', $beer->id)
+            ->set('image', $broken)
+            ->call('updateProduct')
+            ->assertHasErrors(['image']);
+
+        $this->assertNull($beer->fresh()->image_mime);
+    }
+
     public function test_the_picture_is_served_as_webp_and_cached(): void
     {
         $beer = $this->beer();

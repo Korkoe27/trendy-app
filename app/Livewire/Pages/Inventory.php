@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\Stock;
 use App\Services\CoinRequestService;
 use App\Services\FoodSalesService;
+use App\Services\OnlineSalesService;
 use App\Services\PriceService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -219,6 +220,15 @@ class Inventory extends Component
         }
 
         return ['amount' => $day['revenue'], 'record' => true];
+    }
+
+    /** What the form shows in the Online Orders box for the chosen sales date. Read-only. */
+    public function getOnlineSummaryProperty(): array
+    {
+        $date = $this->salesDate ?: $this->defaultRecordDate();
+        $day = app(OnlineSalesService::class)->forDate($date);
+
+        return ['amount' => $day['revenue'], 'orders' => $day['orders']];
     }
 
     /** What the form shows in place of a Food total box for the chosen sales date. */
@@ -751,6 +761,7 @@ class Inventory extends Component
                 'total_cash' => (float) $this->cashAmount,
                 'total_momo' => (float) $this->momoAmount,
                 'total_hubtel' => (float) $this->hubtelAmount,
+                'total_online' => app(OnlineSalesService::class)->forDate($salesDate)['revenue'],
                 'food_total' => $this->foodForSave($salesDate)['amount'],
                 ...$this->snookerForSave($salesDate),
                 'on_the_house' => (float) $this->onTheHouse,
@@ -1150,6 +1161,7 @@ class Inventory extends Component
                     'total_cash' => (float) $this->cashAmount,
                     'total_momo' => (float) $this->momoAmount,
                     'total_hubtel' => (float) $this->hubtelAmount,
+                    'total_online' => app(OnlineSalesService::class)->forDate($recordDate)['revenue'],
                     'food_total' => $this->foodForSave($recordDate)['amount'],
                     'on_the_house' => (float) $this->onTheHouse,
                     ...$this->snookerForSave($recordDate),
@@ -1260,6 +1272,7 @@ class Inventory extends Component
             'total_cash' => $summary->total_cash,
             'total_momo' => $summary->total_momo,
             'total_hubtel' => $summary->total_hubtel,
+            'total_online' => $summary->total_online,
             'drinks_total' => $summary->drinks_total,
             'snooker' => $summary->snooker,
             'snooker_expected' => $summary->snooker_expected,

@@ -279,6 +279,233 @@
             </div>
         </div>
 
+        {{-- Sales by Channel: in-person and online, food and drinks --}}
+        @php
+            $channelTotal = (float) ($channelSales['total'] ?? 0);
+            $channelParts = [
+                ['label' => 'In-person drinks', 'key' => 'drinks_in_person', 'class' => 'bg-sky-500'],
+                ['label' => 'In-person food', 'key' => 'food_in_person', 'class' => 'bg-amber-400'],
+                ['label' => 'Online food', 'key' => 'online_food', 'class' => 'bg-emerald-500'],
+                ['label' => 'Online drinks', 'key' => 'online_drinks', 'class' => 'bg-teal-300'],
+            ];
+            $channelRows = [
+                ['In-person drinks', 'drinks_in_person', false],
+                ['In-person food', 'food_in_person', false],
+                ['In-person total', 'in_person', true],
+                ['Online food', 'online_food', false],
+                ['Online drinks', 'online_drinks', false],
+                ['Online total', 'online', true],
+                ['Total revenue', 'total', true],
+            ];
+        @endphp
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6" data-testid="sales-by-channel">
+            <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
+                <div>
+                    <h3 class="text-lg font-semibold text-gray-900">Sales by Channel</h3>
+                    <p class="text-sm text-gray-500">In-person drinks and food, plus online orders (food and drinks), make up the total revenue.</p>
+                </div>
+                <div class="text-right">
+                    <p class="text-sm text-gray-600">Total revenue</p>
+                    <p class="text-3xl font-bold text-gray-900" data-testid="total-revenue">GH₵ {{ number_format($channelTotal, 2) }}</p>
+                    <div class="flex justify-end items-center gap-2 mt-1">
+                        <x-growth-badge :value="$channelGrowth['total'] ?? 0" />
+                        <span class="text-xs text-gray-500">vs previous period</span>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Share of revenue by channel --}}
+            <div class="flex w-full h-4 rounded-full overflow-hidden bg-gray-100 mb-3">
+                @foreach ($channelParts as $part)
+                    @php
+                        $share = $channelTotal > 0 ? ((float) ($channelSales[$part['key']] ?? 0)) / $channelTotal * 100 : 0;
+                    @endphp
+                    <div class="{{ $part['class'] }} h-full" style="width: {{ $share }}%" title="{{ $part['label'] }}: {{ round($share, 1) }}%"></div>
+                @endforeach
+            </div>
+            <div class="flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-600 mb-6">
+                @foreach ($channelParts as $part)
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full {{ $part['class'] }}"></span>{{ $part['label'] }}</span>
+                @endforeach
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-sm" data-testid="channel-table">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-3 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Channel</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Revenue</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Share</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Previous period</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Change</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        @foreach ($channelRows as [$label, $key, $bold])
+                            <tr class="{{ $bold ? 'font-semibold bg-gray-50/60' : '' }}" data-testid="channel-{{ $key }}">
+                                <td class="px-3 py-2 text-gray-800">{{ $label }}</td>
+                                <td class="px-3 py-2 text-right text-gray-900">GH₵ {{ number_format((float) ($channelSales[$key] ?? 0), 2) }}</td>
+                                <td class="px-3 py-2 text-right text-gray-600">{{ $channelTotal > 0 ? round(((float) ($channelSales[$key] ?? 0)) / $channelTotal * 100, 1) : 0 }}%</td>
+                                <td class="px-3 py-2 text-right text-gray-500">GH₵ {{ number_format((float) ($channelSalesPrevious[$key] ?? 0), 2) }}</td>
+                                <td class="px-3 py-2 text-right"><x-growth-badge :value="$channelGrowth[$key] ?? 0" /></td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+
+            {{-- Orders: online against in-person --}}
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
+                <div class="p-4 bg-emerald-50 rounded-lg">
+                    <p class="text-sm text-gray-600">Online orders</p>
+                    <p class="text-2xl font-bold text-emerald-700" data-testid="online-orders">{{ number_format((int) ($channelSales['online_orders'] ?? 0)) }}</p>
+                    <div class="flex items-center gap-2 mt-1">
+                        <x-growth-badge :value="$channelGrowth['online_orders'] ?? 0" />
+                        <span class="text-xs text-gray-500">vs previous</span>
+                    </div>
+                </div>
+                <div class="p-4 bg-sky-50 rounded-lg">
+                    <p class="text-sm text-gray-600">In-person orders</p>
+                    <p class="text-2xl font-bold text-sky-700" data-testid="in-person-orders">{{ number_format((int) ($channelSales['in_person_orders'] ?? 0)) }}</p>
+                    <div class="flex items-center gap-2 mt-1">
+                        <x-growth-badge :value="$channelGrowth['in_person_orders'] ?? 0" />
+                        <span class="text-xs text-gray-500">vs previous</span>
+                    </div>
+                </div>
+                <div class="p-4 bg-gray-50 rounded-lg">
+                    <p class="text-sm text-gray-600">Online to in-person ratio</p>
+                    <p class="text-2xl font-bold text-gray-900" data-testid="order-ratio">
+                        @if (($channelSales['in_person_per_online'] ?? null) !== null)
+                            1 : {{ number_format((float) $channelSales['in_person_per_online'], 1) }}
+                        @else
+                            &ndash;
+                        @endif
+                    </p>
+                    <p class="text-xs text-gray-500 mt-1">Online orders : in-person orders, in this period.</p>
+                </div>
+                <div class="p-4 bg-gray-50 rounded-lg">
+                    <p class="text-sm text-gray-600">Online share of revenue</p>
+                    <p class="text-2xl font-bold text-gray-900" data-testid="online-share">{{ number_format((float) ($channelSales['online_share'] ?? 0), 1) }}%</p>
+                    <p class="text-xs text-gray-500 mt-1">Average online order: GH₵ {{ number_format((float) ($channelSales['average_online_order'] ?? 0), 2) }}</p>
+                </div>
+            </div>
+
+            {{-- Online orders in detail --}}
+            <div class="mt-8 border-t border-gray-100 pt-6" data-testid="online-detail">
+                <h4 class="text-base font-semibold text-gray-900 mb-4">Online orders in detail</h4>
+
+                @if (($onlineDetail['orders'] ?? 0) === 0)
+                    <p class="text-sm text-gray-500">No paid online orders in this period.</p>
+                @else
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                        <div class="p-4 border border-gray-200 rounded-lg">
+                            <p class="text-sm text-gray-600">Checkouts paid</p>
+                            <p class="text-2xl font-bold text-gray-900">{{ number_format((float) $onlineDetail['paid_rate'], 1) }}%</p>
+                            <p class="text-xs text-gray-500 mt-1">{{ $onlineDetail['paid_started'] }} of {{ $onlineDetail['started'] }} started were paid. {{ $onlineDetail['abandoned'] }} cancelled unpaid.</p>
+                        </div>
+                        <div class="p-4 border border-gray-200 rounded-lg">
+                            <p class="text-sm text-gray-600">Pickup</p>
+                            <p class="text-2xl font-bold text-gray-900">{{ number_format($onlineDetail['pickup']['orders']) }}</p>
+                            <p class="text-xs text-gray-500 mt-1">GH₵ {{ number_format($onlineDetail['pickup']['revenue'], 2) }}</p>
+                        </div>
+                        <div class="p-4 border border-gray-200 rounded-lg">
+                            <p class="text-sm text-gray-600">Delivery</p>
+                            <p class="text-2xl font-bold text-gray-900">{{ number_format($onlineDetail['delivery']['orders']) }}</p>
+                            <p class="text-xs text-gray-500 mt-1">GH₵ {{ number_format($onlineDetail['delivery']['revenue'], 2) }}</p>
+                        </div>
+                        <div class="p-4 border border-gray-200 rounded-lg">
+                            <p class="text-sm text-gray-600">Repeat customers</p>
+                            <p class="text-2xl font-bold text-gray-900">{{ number_format((float) $onlineDetail['repeat_rate'], 1) }}%</p>
+                            <p class="text-xs text-gray-500 mt-1">{{ $onlineDetail['repeat_customers'] }} of {{ $onlineDetail['customers'] }} ordered more than once</p>
+                        </div>
+                    </div>
+
+                    @if (! empty($channelHighlights))
+                        <div class="mb-6 p-4 bg-blue-50 rounded-lg">
+                            <p class="text-sm font-semibold text-blue-900 mb-2">What stands out</p>
+                            <ul class="list-disc list-inside text-sm text-blue-900 space-y-1">
+                                @foreach ($channelHighlights as $line)
+                                    <li>{{ $line }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                        {{-- Revenue by day: in-person (bottom) and online (top) --}}
+                        <div>
+                            <p class="text-sm font-medium text-gray-700 mb-2">Revenue by day</p>
+                            @php
+                                $dayMax = max(1, collect($channelDaily)->max(fn ($d) => $d['in_person'] + $d['online']));
+                            @endphp
+                            <div class="flex items-end gap-px h-40 overflow-x-auto">
+                                @foreach ($channelDaily as $day)
+                                    @php
+                                        $inPx = round($day['in_person'] / $dayMax * 160);
+                                        $onPx = round($day['online'] / $dayMax * 160);
+                                    @endphp
+                                    <div class="flex flex-col justify-end flex-1 min-w-[6px] h-full"
+                                         title="{{ $day['date'] }} · in-person GH₵ {{ number_format($day['in_person'], 2) }} · online GH₵ {{ number_format($day['online'], 2) }} ({{ $day['online_orders'] }} orders)">
+                                        <div class="bg-emerald-500 rounded-t-sm" style="height: {{ $onPx }}px"></div>
+                                        <div class="bg-sky-500" style="height: {{ $inPx }}px"></div>
+                                    </div>
+                                @endforeach
+                            </div>
+                            <p class="text-xs text-gray-500 mt-2">
+                                <span class="inline-block w-2 h-2 rounded-full bg-sky-500 align-middle"></span> In-person
+                                <span class="inline-block w-2 h-2 rounded-full bg-emerald-500 align-middle ml-2"></span> Online
+                            </p>
+                        </div>
+
+                        {{-- Online orders by hour of the day --}}
+                        <div>
+                            <p class="text-sm font-medium text-gray-700 mb-2">Online orders by hour</p>
+                            @php
+                                $hourMax = max(1, collect($onlineDetail['by_hour'])->max('orders'));
+                            @endphp
+                            <div class="flex items-end gap-px h-40">
+                                @foreach ($onlineDetail['by_hour'] as $hour)
+                                    <div class="flex-1 bg-emerald-400 rounded-t-sm min-h-px"
+                                         style="height: {{ round($hour['orders'] / $hourMax * 160) }}px"
+                                         title="{{ sprintf('%02d:00', $hour['hour']) }}: {{ $hour['orders'] }} orders, GH₵ {{ number_format($hour['revenue'], 2) }}"></div>
+                                @endforeach
+                            </div>
+                            <div class="flex justify-between text-[10px] text-gray-500 mt-1">
+                                <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- Online items --}}
+                    <p class="text-sm font-medium text-gray-700 mb-2">Top online items</p>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full text-sm" data-testid="online-top-products">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-3 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Item</th>
+                                    <th class="px-3 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Type</th>
+                                    <th class="px-3 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Sold</th>
+                                    <th class="px-3 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Revenue</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">
+                                @forelse ($onlineDetail['top_products'] as $item)
+                                    <tr>
+                                        <td class="px-3 py-2 text-gray-800">{{ $item['name'] }}</td>
+                                        <td class="px-3 py-2 text-gray-600 capitalize">{{ $item['station'] }}</td>
+                                        <td class="px-3 py-2 text-right text-gray-900">{{ number_format($item['quantity']) }}</td>
+                                        <td class="px-3 py-2 text-right text-gray-900">GH₵ {{ number_format($item['revenue'], 2) }}</td>
+                                    </tr>
+                                @empty
+                                    <tr><td colspan="4" class="px-3 py-6 text-center text-sm text-gray-500">No items yet.</td></tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </div>
+        </div>
+
         {{-- Charts Section (Lazy Loaded) --}}
         @if(!$chartsLoaded)
         <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-12">

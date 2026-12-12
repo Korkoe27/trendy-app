@@ -561,7 +561,7 @@
                                                 <div class="flex-1">
                                                     <input type="file" wire:model="image" id="image" accept="image/jpeg,image/png,image/webp"
                                                         class="block w-full text-sm text-gray-600 file:mr-3 file:rounded-md file:border-0 file:bg-gray-100 file:px-3 file:py-2 file:text-sm file:font-medium hover:file:bg-gray-200">
-                                                    <p class="mt-1 text-xs text-gray-500">JPG, PNG or WebP, up to 2 MB.</p>
+                                                    <p class="mt-1 text-xs text-gray-500">JPG, PNG or WebP, up to 10 MB.</p>
                                                     @error('image')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
                                                     @if ($productId && ($current ?? null))
                                                         <button type="button" wire:click="removeImage({{ $productId }})" class="mt-1 text-xs font-semibold text-red-600 hover:underline">Remove picture</button>

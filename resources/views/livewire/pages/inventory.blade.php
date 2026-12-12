@@ -395,6 +395,18 @@
                     @error('hubtelAmount') <span class="text-red-500 text-sm">{{ $message }}</span> @enderror
                 </div>
 
+                {{-- Online Orders: paid online on the sales date. Worked out automatically, never typed. --}}
+                <div>
+                    <label class="block text-base font-medium text-gray-700 mb-2">
+                        <span class="flex items-center">Online Orders (GH₵)</span>
+                    </label>
+                    @php $onlineCheck = $this->onlineSummary; @endphp
+                    <div class="w-full px-4 py-3 border border-emerald-200 bg-emerald-50 rounded-lg" data-testid="online-revenue">
+                        <p class="text-2xl font-bold text-emerald-900">GH₵ {{ number_format($onlineCheck['amount'], 2) }}</p>
+                        <p class="text-sm text-emerald-800">From the online orders paid on this day: <strong>{{ $onlineCheck['orders'] }}</strong> {{ $onlineCheck['orders'] === 1 ? 'order' : 'orders' }}. Added automatically when you submit. Not part of the cash and MoMo total.</p>
+                    </div>
+                </div>
+
                 {{-- Food Total --}}
                 <div>
                     <label class="block text-base font-medium text-gray-700 mb-2">
@@ -662,6 +674,7 @@
                     $momo = number_format($selectedRecord['total_momo'] ?? 0, 2);
                     $cash = number_format($selectedRecord['total_cash'] ?? 0, 2);
                     $hubtel = number_format($selectedRecord['total_hubtel'] ?? 0, 2);
+                    $online = number_format($selectedRecord['total_online'] ?? 0, 2);
                     $foodTotal = number_format($selectedRecord['food_total'] ?? 0, 2);
                     $onTheHouse = number_format($selectedRecord['on_the_house'] ?? 0, 2);
 
@@ -953,6 +966,10 @@
                             <div class="flex items-center justify-between p-3">
                                 <span class="text-sm text-gray-600">Hubtel</span>
                                 <span class="font-semibold text-gray-900">{{ $hubtel }}</span>
+                            </div>
+                            <div class="flex items-center justify-between p-3">
+                                <span class="text-sm text-gray-600">Online orders</span>
+                                <span class="font-semibold text-gray-900" data-testid="details-online">{{ $online }}</span>
                             </div>
                             <div class="flex items-center justify-between p-3 bg-blue-50/50">
                                 <span class="text-sm text-blue-700">Total</span>

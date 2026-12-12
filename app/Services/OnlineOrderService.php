@@ -191,10 +191,11 @@ class OnlineOrderService
             $open = Order::where('channel', Order::CHANNEL_ONLINE)
                 ->where('customer_phone', $phone)
                 ->whereIn('status', [Order::STATUS_AWAITING_PAYMENT, Order::STATUS_PENDING, Order::STATUS_READY])
-                ->count();
+                ->latest('created_at')
+                ->get();
 
-            if ($open >= $limits['phone_open']) {
-                throw new \DomainException('You already have an online order that is not finished yet. Pay for it, or wait for it to be ready, before ordering again.');
+            if ($open->count() >= $limits['phone_open']) {
+                throw new \DomainException($this->openOrderMessage($open->first()));
             }
 
             $this->throttle('online-order:phone:'.$phone, $limits['phone_per_hour'], 'This number has placed too many orders.');
@@ -213,8 +214,33 @@ class OnlineOrderService
         if (RateLimiter::tooManyAttempts($key, $max)) {
             $minutes = max(1, (int) ceil(RateLimiter::availableIn($key) / 60));
 
-            throw new \DomainException("{$message} Try again in {$minutes} ".($minutes === 1 ? 'minute' : 'minutes').'.');
+            throw new \DomainException("{$message} Try again in {$this->minutes($minutes)}.");
         }
+    }
+
+    /** Says how long ago the customer's open order was placed, and how long they have to pay it. */
+    private function openOrderMessage(Order $order): string
+    {
+        $placed = $this->minutes(max(1, (int) $order->created_at->diffInMinutes(now())));
+
+        if ($order->status === Order::STATUS_AWAITING_PAYMENT) {
+            return "Your order {$order->code} was placed {$placed} ago and is waiting for payment. Pay within {$this->minutes($this->minutesToPay($order))} or it is cancelled. You can place another order after that.";
+        }
+
+        return "Your order {$order->code} was placed {$placed} ago and is still being prepared. Please wait until it is ready before placing another order.";
+    }
+
+    /** Minutes left for the customer to pay this order before it is cancelled. At least 1. */
+    public function minutesToPay(Order $order): int
+    {
+        $deadline = $order->created_at->copy()->addMinutes((int) config('online_orders.payment_window_minutes', 30));
+
+        return max(1, (int) ceil(now()->diffInSeconds($deadline, false) / 60));
+    }
+
+    private function minutes(int $count): string
+    {
+        return $count.' '.($count === 1 ? 'minute' : 'minutes');
     }
 
     private function recordPlaced(?string $phone, string $ip, ?string $deviceId): void
@@ -270,7 +296,7 @@ class OnlineOrderService
             $payment->update(['status' => OrderPayment::STATUS_FAILED, 'failure_reason' => Str::limit($e->getMessage(), 250)]);
             Log::error('Paystack checkout could not start', ['order' => $order->code, 'error' => $e->getMessage()]);
 
-            throw new \DomainException('Mobile money payment could not be started right now. Please try again in a moment.');
+            throw new \DomainException('Mobile money payment could not be started right now. Please wait 2 minutes, then try again.');
         }
 
         $payment->update(['status' => OrderPayment::STATUS_PENDING, 'response_payload' => ['payment_page' => 'paystack']]);
@@ -385,7 +411,7 @@ class OnlineOrderService
                 $order->update([
                     'status' => Order::STATUS_CANCELLED,
                     'cancelled_at' => now(),
-                    'cancel_reason' => 'Payment not completed in time.',
+                    'cancel_reason' => 'Payment was not completed within '.$this->minutes((int) config('online_orders.payment_window_minutes', 30)).'.',
                 ]);
             });
         }
