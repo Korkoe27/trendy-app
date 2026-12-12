@@ -255,7 +255,7 @@ class SalesChannelStatistics
             ->where('orders.status', '!=', Order::STATUS_CANCELLED)
             ->whereBetween('orders.paid_at', [Carbon::parse($startDate)->startOfDay(), Carbon::parse($endDate)->endOfDay()])
             ->groupBy('order_items.product_name', 'order_items.station')
-            ->selectRaw('order_items.product_name as name, order_items.station, SUM(order_items.quantity) as quantity, SUM(order_items.line_total) as revenue')
+            ->selectRaw('order_items.product_name as name, order_items.station, SUM(order_items.quantity) as quantity, SUM(order_items.line_total * (100 - COALESCE(orders.discount_percent, 0)) / 100.0) as revenue')
             ->orderByDesc('revenue')
             ->limit(10)
             ->get()

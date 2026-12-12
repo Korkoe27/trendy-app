@@ -64,6 +64,16 @@
                 </li>
             @endforeach
         </ul>
+        @if ((float) $order->discount_amount > 0)
+            <div class="flex justify-between text-sm text-gray-600 pt-2 border-t border-gray-100">
+                <span>Subtotal</span>
+                <span>GH₵ {{ number_format((float) $order->subtotal, 2) }}</span>
+            </div>
+            <div class="flex justify-between text-sm text-emerald-700" data-testid="track-discount">
+                <span>Promo {{ $order->promo_code }} ({{ rtrim(rtrim(number_format((float) $order->discount_percent, 2), '0'), '.') }}% off)</span>
+                <span>− GH₵ {{ number_format((float) $order->discount_amount, 2) }}</span>
+            </div>
+        @endif
         <div class="flex justify-between font-bold pt-2 border-t border-gray-100">
             <span>Total</span>
             <span>GH₵ {{ number_format((float) $order->total, 2) }}</span>

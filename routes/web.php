@@ -114,6 +114,7 @@ Route::get('products/{product}/image', [\App\Http\Controllers\ProductImageContro
 Route::get('order', [OnlineOrderController::class, 'menu'])->name('online.menu');
 Route::post('order/find', [OnlineOrderController::class, 'find'])->name('online.find')->middleware('throttle:20,1');
 Route::post('order', [OnlineOrderController::class, 'store'])->name('online.store')->middleware('throttle:20,1');
+Route::post('order/promo', [OnlineOrderController::class, 'promo'])->name('online.promo')->middleware('throttle:30,1');
 Route::get('order/{code}', [OnlineOrderController::class, 'track'])->name('online.track')
     ->where('code', 'ONL-\d{4}-\d{5}')->middleware('throttle:60,1');
 Route::post('order/{code}/reorder', [OnlineOrderController::class, 'reorder'])->name('online.reorder')

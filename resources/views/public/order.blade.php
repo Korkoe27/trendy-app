@@ -189,9 +189,23 @@
                     <label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label>
                 </div>
 
-                <div class="mt-6 flex items-center justify-between">
-                    <span class="text-gray-600">Total amount</span>
-                    <span class="text-2xl font-extrabold">GH₵ <span data-cart-total>0.00</span></span>
+                <label class="mt-6 block">
+                    <span class="text-sm font-medium">Promo code (optional)</span>
+                    <input name="promo_code" value="{{ old('promo_code') }}" maxlength="30" autocomplete="off" data-promo-input
+                           placeholder="e.g. SAVE10"
+                           class="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 uppercase focus:border-gray-900 focus:outline-none">
+                    <span class="mt-1 block text-xs text-gray-500" data-promo-status aria-live="polite"></span>
+                </label>
+
+                <div class="mt-4 space-y-1">
+                    <div class="hidden items-center justify-between text-sm text-emerald-700" data-promo-discount-row>
+                        <span>Promo <span data-promo-label></span></span>
+                        <span>− GH₵ <span data-promo-discount>0.00</span></span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-gray-600">Total amount</span>
+                        <span class="text-2xl font-extrabold">GH₵ <span data-cart-total>0.00</span></span>
+                    </div>
                 </div>
 
                 <button type="submit" id="pay-button" disabled
@@ -261,6 +275,51 @@
 
     const money = (value) => value.toFixed(2);
 
+    // Promo codes: checked as the customer types, so the total shows the discount before they pay.
+    const promoInput = document.querySelector('[data-promo-input]');
+    const promoStatus = document.querySelector('[data-promo-status]');
+    const promoRow = document.querySelector('[data-promo-discount-row]');
+    const promoDiscount = document.querySelector('[data-promo-discount]');
+    const promoLabel = document.querySelector('[data-promo-label]');
+    const promoUrl = @json(route('online.promo'));
+    const csrfToken = document.querySelector('#order-form input[name="_token"]')?.value ?? '';
+    let promoPercent = 0;
+    let promoRequest = 0;
+    let promoTimer = null;
+
+    const checkPromo = async () => {
+        const request = ++promoRequest;
+        const code = promoInput.value.trim();
+
+        if (code === '') {
+            promoPercent = 0;
+            promoStatus.textContent = '';
+            refresh();
+            return;
+        }
+
+        try {
+            const response = await fetch(promoUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+                body: JSON.stringify({ code }),
+            });
+            const data = await response.json();
+
+            if (request !== promoRequest) return; // a newer check has started since
+
+            promoPercent = data.valid ? Number(data.percent) : 0;
+            promoStatus.textContent = data.message || '';
+            promoStatus.className = 'mt-1 block text-xs ' + (data.valid ? 'text-emerald-700' : 'text-red-600');
+        } catch (error) {
+            promoPercent = 0;
+            promoStatus.textContent = 'We could not check that code. It will be checked again when you pay.';
+            promoStatus.className = 'mt-1 block text-xs text-gray-500';
+        }
+
+        refresh();
+    };
+
     // The cart survives moving between pages: it is kept in this browser until the order is submitted.
     const CART_KEY = 'trendy_cart';
     const CART_BACKUP_KEY = 'trendy_cart_backup';
@@ -304,7 +363,15 @@
         });
 
         cartCount.forEach((el) => el.textContent = count);
-        cartTotal.forEach((el) => el.textContent = money(total));
+        // The promo discount is shown here; the server works out the price again when the order is placed.
+        const discounted = promoPercent > 0 ? Math.round(Math.round(total * 100) * (100 - promoPercent) / 100) / 100 : total;
+        cartTotal.forEach((el) => el.textContent = money(discounted));
+        if (promoRow) {
+            promoRow.classList.toggle('hidden', promoPercent === 0);
+            promoRow.classList.toggle('flex', promoPercent > 0);
+            promoDiscount.textContent = money(total - discounted);
+            promoLabel.textContent = promoPercent + '% off';
+        }
         if (cartBadge) {
             cartBadge.textContent = count;
             cartBadge.classList.toggle('hidden', count === 0);
@@ -430,8 +497,14 @@
         document.getElementById('checkout').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
 
+    promoInput?.addEventListener('input', () => {
+        clearTimeout(promoTimer);
+        promoTimer = setTimeout(checkPromo, 400);
+    });
+
     syncAddress();
     refresh();
+    if (promoInput && promoInput.value.trim() !== '') checkPromo();
 })();
 </script>
 </body>

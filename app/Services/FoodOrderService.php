@@ -46,7 +46,7 @@ class FoodOrderService
             $allReady = $items->every(fn (OrderItem $item) => $item->isLocked());
 
             $food->forceFill([
-                'total' => round((float) $items->sum('line_total'), 2),
+                'total' => $order->priceAfterDiscount((float) $items->sum('line_total')),
                 'items_count' => (int) $items->sum('quantity'),
             ]);
 

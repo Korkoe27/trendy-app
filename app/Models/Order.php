@@ -46,6 +46,19 @@ class Order extends Model
         ];
     }
 
+    /** The price once this order's promo discount is taken off (the same amount when there is none). */
+    public function priceAfterDiscount(float $amount): float
+    {
+        $percent = (float) ($this->discount_percent ?? 0);
+
+        return $percent > 0 ? round($amount * (100 - $percent) / 100, 2) : round($amount, 2);
+    }
+
+    public function promoCode(): BelongsTo
+    {
+        return $this->belongsTo(PromoCode::class);
+    }
+
     public function foodOrders(): HasMany
     {
         return $this->hasMany(FoodOrder::class);

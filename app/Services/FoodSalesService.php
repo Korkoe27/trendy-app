@@ -24,10 +24,13 @@ class FoodSalesService
         $orders = FoodOrder::whereDate('business_date', $date)->get(['id', 'status', 'total', 'items_count']);
         $counted = $orders->where('status', '!=', FoodOrder::STATUS_CANCELLED);
 
-        $breakdown = OrderItem::whereIn('food_order_id', $counted->pluck('id'))
-            ->selectRaw('product_name, SUM(quantity) as quantity, SUM(line_total) as amount')
-            ->groupBy('product_name')
-            ->orderByRaw('SUM(line_total) DESC')
+        // Dish amounts come off the order's promo discount, so they add up to the food revenue.
+        $breakdown = OrderItem::query()
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->whereIn('order_items.food_order_id', $counted->pluck('id'))
+            ->selectRaw('order_items.product_name, SUM(order_items.quantity) as quantity, SUM(order_items.line_total * (100 - COALESCE(orders.discount_percent, 0)) / 100.0) as amount')
+            ->groupBy('order_items.product_name')
+            ->orderByRaw('amount DESC')
             ->get()
             ->map(fn ($row) => ['name' => $row->product_name, 'quantity' => (int) $row->quantity, 'amount' => round((float) $row->amount, 2)])
             ->all();

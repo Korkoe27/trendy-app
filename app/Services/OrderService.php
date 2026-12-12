@@ -665,7 +665,14 @@ class OrderService
     /** The total is always the sum of the item rows, never a number sent from the browser. */
     private function recalculate(Order $order): void
     {
-        $order->update(['total' => round((float) $order->items()->sum('line_total'), 2)]);
+        $subtotal = round((float) $order->items()->sum('line_total'), 2);
+        $total = $order->priceAfterDiscount($subtotal);
+
+        $order->update([
+            'subtotal' => $subtotal,
+            'total' => $total,
+            'discount_amount' => round($subtotal - $total, 2),
+        ]);
     }
 
     /** After items change, make the order's status match what is left to prepare. */
@@ -689,7 +696,7 @@ class OrderService
      *
      * @throws \DomainException
      */
-    public function placeOnline(string $customerName, string $customerPhone, string $fulfilment, ?string $deliveryAddress, array $items, ?string $notes, string $trackingToken): Order
+    public function placeOnline(string $customerName, string $customerPhone, string $fulfilment, ?string $deliveryAddress, array $items, ?string $notes, string $trackingToken, ?string $promoCode = null): Order
     {
         $customerName = trim($customerName);
         $phone = Phone::normalize($customerPhone);
@@ -716,9 +723,15 @@ class OrderService
 
         $lines = $this->priceLines($items, null);
 
-        $order = DB::transaction(function () use ($customerName, $phone, $fulfilment, $address, $notes, $trackingToken, $lines) {
+        $order = DB::transaction(function () use ($customerName, $phone, $fulfilment, $address, $notes, $trackingToken, $lines, $promoCode) {
+            // The code is locked and checked here, inside the transaction, so its maximum uses holds under load.
+            $promo = filled($promoCode) ? app(PromoCodeService::class)->lockForRedemption($promoCode) : null;
+
             $order = Order::create([
                 'code' => app(OrderCodeService::class)->next('ONL', 3, 'Online orders for this month are full. Try again next month.'),
+                'promo_code_id' => $promo?->id,
+                'promo_code' => $promo?->code,
+                'discount_percent' => $promo?->percent,
                 'channel' => Order::CHANNEL_ONLINE,
                 'fulfilment' => $fulfilment,
                 'delivery_address' => $address,

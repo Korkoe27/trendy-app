@@ -71,6 +71,100 @@
                 @endforelse
             </ul>
         </section>
+
+        <!-- Promo codes: Super Admin only -->
+        <section class="bg-white rounded-lg border border-gray-200 p-6 space-y-4" data-testid="promo-codes">
+            <div>
+                <h3 class="text-lg font-semibold text-gray-900">Promo codes</h3>
+                <p class="text-sm text-gray-500">Customers type a code at checkout on the online ordering page and get that percentage off the whole order. Only the Super Admin creates codes and sets the percentage.</p>
+            </div>
+
+            <form wire:submit="createPromoCode" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
+                <div>
+                    <label for="promoCode" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Code</label>
+                    <input id="promoCode" type="text" wire:model="promoCode" maxlength="20" placeholder="SAVE10" autocomplete="off"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg uppercase focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                    <label for="promoPercent" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Discount %</label>
+                    <input id="promoPercent" type="number" inputmode="decimal" step="0.01" min="0.01" max="100" wire:model="promoPercent" placeholder="10"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                    <label for="promoMaxUses" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Max uses (optional)</label>
+                    <input id="promoMaxUses" type="number" min="1" step="1" wire:model="promoMaxUses" placeholder="No limit"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                    <label for="promoDescription" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Note (optional)</label>
+                    <input id="promoDescription" type="text" wire:model="promoDescription" maxlength="150" placeholder="e.g. Christmas special"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                    <label for="promoStartsOn" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Starts (optional)</label>
+                    <input id="promoStartsOn" type="date" wire:model="promoStartsOn"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                    <label for="promoEndsOn" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Ends (optional)</label>
+                    <input id="promoEndsOn" type="date" wire:model="promoEndsOn"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div class="sm:pt-6">
+                    <button type="submit" wire:loading.attr="disabled" wire:target="createPromoCode"
+                        class="w-full sm:w-auto px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 font-semibold disabled:opacity-50">
+                        Create code
+                    </button>
+                </div>
+                @error('promoCode') <div class="text-red-500 text-xs sm:col-span-2 lg:col-span-4">{{ $message }}</div> @enderror
+                @error('promoPercent') <div class="text-red-500 text-xs sm:col-span-2 lg:col-span-4">{{ $message }}</div> @enderror
+                @error('promoMaxUses') <div class="text-red-500 text-xs sm:col-span-2 lg:col-span-4">{{ $message }}</div> @enderror
+            </form>
+
+            <div class="overflow-x-auto border border-gray-200 rounded-lg">
+                <table class="min-w-full text-sm">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-3 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Code</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Off</th>
+                            <th class="px-3 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Status</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Uses</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Discount given</th>
+                            <th class="px-3 py-2"></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        @forelse ($promoCodes as $row)
+                            <tr wire:key="promo-{{ $row['promo']->id }}" data-testid="promo-row">
+                                <td class="px-3 py-2">
+                                    <p class="font-semibold text-gray-900">{{ $row['promo']->code }}</p>
+                                    <p class="text-xs text-gray-500">
+                                        {{ $row['promo']->description ?: 'No note' }} · by {{ $row['promo']->creator?->name ?? 'unknown' }}
+                                        @if ($row['promo']->starts_at || $row['promo']->ends_at)
+                                            · {{ $row['promo']->starts_at?->format('j M Y') ?? 'open' }} to {{ $row['promo']->ends_at?->format('j M Y') ?? 'open' }}
+                                        @endif
+                                    </p>
+                                </td>
+                                <td class="px-3 py-2 text-right font-semibold">{{ rtrim(rtrim(number_format((float) $row['promo']->percent, 2), '0'), '.') }}%</td>
+                                <td class="px-3 py-2">
+                                    <span class="px-2 py-0.5 rounded-full text-xs font-semibold {{ $row['status'] === 'Active' ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-600' }}">{{ $row['status'] }}</span>
+                                </td>
+                                <td class="px-3 py-2 text-right">{{ number_format($row['uses']) }}{{ $row['promo']->max_uses ? ' of '.number_format($row['promo']->max_uses) : '' }}</td>
+                                <td class="px-3 py-2 text-right">GH₵ {{ number_format($row['discount'], 2) }}</td>
+                                <td class="px-3 py-2 text-right">
+                                    <button type="button" wire:click="togglePromoCode({{ $row['promo']->id }})" wire:confirm="{{ $row['promo']->is_active ? 'Switch this code off? Customers will not be able to use it.' : 'Switch this code back on?' }}"
+                                        class="px-3 py-1.5 text-sm font-semibold text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50">
+                                        {{ $row['promo']->is_active ? 'Switch off' : 'Switch on' }}
+                                    </button>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="6" class="px-3 py-6 text-center text-sm text-gray-500">No promo codes yet.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </section>
     @endif
 
     <!-- Name -->

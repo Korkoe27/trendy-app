@@ -5,7 +5,9 @@ namespace App\Livewire\Pages;
 use App\Http\Controllers\UserAuthController;
 use App\Models\ActivityLogs;
 use App\Models\BlockedNumber;
+use App\Models\PromoCode;
 use App\Rules\SixDigitPin;
+use App\Services\PromoCodeService;
 use App\Support\Phone;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -28,6 +30,14 @@ class Settings extends Component
     public string $newPinConfirmation = '';
 
     // Block list (Super Admin only)
+    // Promo codes (Super Admin only)
+    public string $promoCode = '';
+    public string $promoPercent = '';
+    public string $promoDescription = '';
+    public string $promoStartsOn = '';
+    public string $promoEndsOn = '';
+    public string $promoMaxUses = '';
+
     public string $blockPhone = '';
 
     public string $blockReason = '';
@@ -210,6 +220,48 @@ class Settings extends Component
         session()->flash('message', Phone::local($entry->phone).' was removed from the block list.');
     }
 
+    // ------------------------------------------------------------------ promo codes (Super Admin only)
+
+    public function createPromoCode(): void
+    {
+        abort_unless(Auth::user()?->isSuperAdmin(), 403);
+
+        try {
+            $promo = app(PromoCodeService::class)->create(Auth::user(), [
+                'code' => $this->promoCode,
+                'percent' => $this->promoPercent,
+                'description' => $this->promoDescription,
+                'starts_on' => $this->promoStartsOn,
+                'ends_on' => $this->promoEndsOn,
+                'max_uses' => $this->promoMaxUses,
+            ]);
+        } catch (\DomainException $e) {
+            $this->addError('promoCode', $e->getMessage());
+
+            return;
+        }
+
+        $this->reset(['promoCode', 'promoPercent', 'promoDescription', 'promoStartsOn', 'promoEndsOn', 'promoMaxUses']);
+        $this->resetErrorBag();
+
+        session()->flash('message', "Promo code {$promo->code} is ready: {$promo->percent}% off online orders.");
+    }
+
+    public function togglePromoCode(int $id): void
+    {
+        abort_unless(Auth::user()?->isSuperAdmin(), 403);
+
+        $promo = PromoCode::find($id);
+
+        if (! $promo) {
+            return;
+        }
+
+        app(PromoCodeService::class)->setActive(Auth::user(), $promo, ! $promo->is_active);
+
+        session()->flash('message', $promo->is_active ? "Promo code {$promo->code} is switched off." : "Promo code {$promo->code} is switched on.");
+    }
+
     public function render()
     {
         $user = Auth::user();
@@ -220,6 +272,20 @@ class Settings extends Component
             'pinChangedAt' => $user->password_changed_at,
             'isSuperAdmin' => $user->isSuperAdmin(),
             'blockedNumbers' => $user->isSuperAdmin() ? BlockedNumber::orderByDesc('id')->get() : collect(),
+            'promoCodes' => $user->isSuperAdmin() ? $this->promoRows() : collect(),
+        ]);
+    }
+
+    /** @return \Illuminate\Support\Collection<int, array<string, mixed>> */
+    private function promoRows(): \Illuminate\Support\Collection
+    {
+        $promos = app(PromoCodeService::class);
+
+        return PromoCode::with('creator')->orderByDesc('id')->get()->map(fn (PromoCode $promo) => [
+            'promo' => $promo,
+            'status' => $promos->status($promo),
+            'uses' => $promos->uses($promo),
+            'discount' => $promos->discountGiven($promo),
         ]);
     }
 }

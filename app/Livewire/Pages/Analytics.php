@@ -647,9 +647,11 @@ private function calculateFoodProductSales(): void
 {
     $rows = DB::table('order_items as oi')
         ->join('food_orders as fo', 'fo.id', '=', 'oi.food_order_id')
+        ->join('orders as o', 'o.id', '=', 'fo.order_id')
         ->whereBetween('fo.business_date', [$this->startDate, $this->endDate])
         ->where('fo.status', '!=', FoodOrder::STATUS_CANCELLED)
-        ->selectRaw('oi.product_name, SUM(oi.quantity) as quantity, SUM(oi.line_total) as revenue')
+        // Online orders with a promo code earn less: the item prices come off by the order's discount.
+        ->selectRaw('oi.product_name, SUM(oi.quantity) as quantity, SUM(oi.line_total * (100 - COALESCE(o.discount_percent, 0)) / 100.0) as revenue')
         ->groupBy('oi.product_name')
         ->orderByDesc('quantity')
         ->get();

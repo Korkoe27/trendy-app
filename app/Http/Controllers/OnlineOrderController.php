@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Services\OnlineOrderService;
+use App\Services\PromoCodeService;
 use App\Support\Phone;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Contracts\View\View;
@@ -105,6 +107,7 @@ class OnlineOrderController extends Controller
             'fulfilment' => ['required', 'in:pickup,delivery'],
             'address' => ['required_if:fulfilment,delivery', 'nullable', 'string', 'max:300'],
             'notes' => ['nullable', 'string', 'max:300'],
+            'promo_code' => ['nullable', 'string', 'max:30'],
             // The form sends a quantity for every menu item, most of them 0. The line limit is checked below,
             // on the items actually ordered.
             'items' => ['required', 'array'],
@@ -140,6 +143,12 @@ class OnlineOrderController extends Controller
 
         // Paystack's checkout page takes over from here; it returns the customer to the tracking page.
         return redirect()->away($result['payment_url']);
+    }
+
+    /** What the checkout shows while a customer types a promo code. The code is checked again when the order is placed. */
+    public function promo(Request $request): JsonResponse
+    {
+        return response()->json(app(PromoCodeService::class)->preview((string) $request->input('code', '')));
     }
 
     public function track(Request $request, string $code): View

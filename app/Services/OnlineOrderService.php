@@ -173,6 +173,7 @@ class OnlineOrderService
             $items,
             $input['notes'] ?? null,
             Str::random(48),
+            $input['promo_code'] ?? null,
         );
 
         $this->recordPlaced($phone, $ip, $deviceId);
