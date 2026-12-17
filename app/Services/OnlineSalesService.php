@@ -6,7 +6,8 @@ use App\Models\Order;
 use Carbon\Carbon;
 
 /**
- * Online-order revenue for a business day: online orders paid on that date. Cancelled orders
+ * Online-order revenue for a business day: online orders paid during that business day (the
+ * session runs to pricing.day_ends_at the next morning). Cancelled orders
  * never count. Used by the end-of-day count, which saves the figure with the day's summary.
  */
 class OnlineSalesService
@@ -21,11 +22,16 @@ class OnlineSalesService
     {
         $date = Carbon::parse($date)->toDateString();
 
+        // A business day runs from the closing hour on that date to the closing hour the next
+        // morning, so a payment at 01:00 the day after still belongs to this day's stock take.
+        [$from, $to] = app(OrderStatistics::class)->window($date, $date);
+
         $paid = Order::query()
             ->where('channel', Order::CHANNEL_ONLINE)
             ->where('payment_status', Order::PAYMENT_PAID)
             ->where('status', '!=', Order::STATUS_CANCELLED)
-            ->whereDate('paid_at', $date);
+            ->where('paid_at', '>=', $from)
+            ->where('paid_at', '<', $to);
 
         return [
             'orders' => (clone $paid)->count(),

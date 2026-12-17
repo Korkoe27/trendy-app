@@ -3,8 +3,8 @@
 namespace App\Livewire\Pages;
 
 use App\Models\ActivityLogs;
-use App\Models\CoinRequest;
 use App\Models\Categories;
+use App\Models\CoinRequest;
 use App\Models\DailySales;
 use App\Models\DailySalesSummary;
 use App\Models\Product;
@@ -13,10 +13,12 @@ use App\Services\CoinRequestService;
 use App\Services\FoodSalesService;
 use App\Services\OnlineSalesService;
 use App\Services\PriceService;
+use App\Support\DailyDifference;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 class Inventory extends Component
@@ -103,9 +105,13 @@ class Inventory extends Component
 
     private const CLOSED_DAYS = [1]; // Carbon 'N': 1 = Monday (pub closed)
 
+    /**
+     * The business day the count is for by default: the day that is open now (it rolls over at
+     * pricing.day_ends_at), so a bill taken today is on today's on-the-house figure. The date can be changed.
+     */
     private function defaultRecordDate(): string
     {
-        $date = now()->subDay();
+        $date = app(PriceService::class)->businessDate()->copy();
         while (in_array((int) $date->format('N'), self::CLOSED_DAYS, true)) {
             $date = $date->subDay();
         }
@@ -448,7 +454,7 @@ class Inventory extends Component
                     'momoAmount' => 'required|numeric|min:0',
                     'hubtelAmount' => 'required|numeric|min:0',
                 ]);
-            } catch (\Illuminate\Validation\ValidationException $e) {
+            } catch (ValidationException $e) {
                 Log::debug('Validation failed', $e->errors());
                 throw $e;
             }
@@ -613,7 +619,7 @@ class Inventory extends Component
                             'product_id' => $productId,
                             'type' => 'correction',
                             'quantity_delta' => $correctedDelta,
-                            'occurred_at' => \Carbon\Carbon::parse($salesDate),
+                            'occurred_at' => Carbon::parse($salesDate),
                             'metadata' => json_encode([
                                 'corrected_closing' => $closingUnits,
                                 'original_opening' => $openingStock,
@@ -646,7 +652,7 @@ class Inventory extends Component
                             'free_units' => 0,
                             'notes' => 'Created via inventory edit - '.$salesDate,
                             'restock_date' => null,
-                            'occurred_at' => \Carbon\Carbon::parse($salesDate),
+                            'occurred_at' => Carbon::parse($salesDate),
                             'metadata' => json_encode([
                                 'source' => 'inventory_edit',
                                 'sales_date' => $salesDate,
@@ -941,7 +947,7 @@ class Inventory extends Component
         Log::debug('existing record: '.$existingRecord);
 
         if ($existingRecord) {
-            session()->flash('error', 'A sales record already exists for '.\Carbon\Carbon::parse($this->salesDate)->format('M j, Y').'. Please edit the existing record instead.');
+            session()->flash('error', 'A sales record already exists for '.Carbon::parse($this->salesDate)->format('M j, Y').'. Please edit the existing record instead.');
 
             return;
         }
@@ -1066,7 +1072,7 @@ class Inventory extends Component
                     'free_units' => 0,
                     'notes' => 'End of day inventory - '.$recordDate,
                     'restock_date' => $currentStock->restock_date,
-                    'occurred_at' => \Carbon\Carbon::parse($recordDate),
+                    'occurred_at' => Carbon::parse($recordDate),
                     'metadata' => json_encode([
                         'source' => 'daily_inventory',
                         'previous_stock_date' => $currentStock->created_at,
@@ -1271,7 +1277,7 @@ class Inventory extends Component
             'drinks_total' => $summary->drinks_total,
             'snooker' => $summary->snooker,
             'snooker_expected' => $summary->snooker_expected,
-            'snooker_shortfall' => \App\Support\DailyDifference::snookerShortfall($summary),
+            'snooker_shortfall' => DailyDifference::snookerShortfall($summary),
             'total_money' => $summary->total_money,
             'on_the_house' => $summary->on_the_house,
             'food_total' => $summary->food_total,
