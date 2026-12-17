@@ -141,8 +141,9 @@ class OnlineOrderController extends Controller
 
         $request->session()->forget('online_form_started');
 
-        // Paystack's checkout page takes over from here; it returns the customer to the tracking page.
-        return redirect()->away($result['payment_url']);
+        // Paystack's checkout page takes over from here and returns the customer to the tracking page.
+        // A fully discounted order has nothing to pay, so it goes straight to the tracking page.
+        return redirect()->away($result['redirect_url']);
     }
 
     /** What the checkout shows while a customer types a promo code. The code is checked again when the order is placed. */

@@ -167,6 +167,7 @@
                         <p class="text-sm font-medium text-gray-600">Gross Profit</p>
                         <p class="text-3xl font-bold text-gray-900 mt-2">GH₵ {{ number_format($totalProfit, 2) }}</p>
                         <p class="text-xs text-gray-500 mt-1">Margin: {{ number_format($grossProfitMargin, 1) }}% (Avg: {{ number_format($averageProfitMargin, 1) }}%)</p>
+                        <p class="text-xs text-gray-500 mt-1">Drinks GH₵ {{ number_format($drinksProfit, 2) }} + Snooker GH₵ {{ number_format($snookerProfit, 2) }}</p>
                     </div>
                     <div class="flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium
                                 {{ $profitGrowth >= 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700' }}">

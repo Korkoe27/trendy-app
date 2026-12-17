@@ -448,10 +448,10 @@
                             On the House (GH₵)
                         </span>
                     </label>
-                    <input type="text" pattern="[0-9]*" oninput="this.value = this.value.replace(/[^0-9]/g, '');"
-                        wire:model.defer="onTheHouse" placeholder="0.00"
-                        class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
-                    @error('onTheHouse') <span class="text-red-500 text-sm">{{ $message }}</span> @enderror
+                    <div class="w-full px-4 py-3 border border-gray-200 bg-gray-50 rounded-lg text-gray-900">
+                        GH₵ {{ number_format($this->onTheHouseSummary, 2) }}
+                    </div>
+                    <p class="mt-1 text-xs text-gray-500">Promo discounts on this day's online orders. Worked out automatically.</p>
                 </div>
                 @endhaspermission
                 {{-- Snooker --}}

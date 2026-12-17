@@ -48,6 +48,8 @@ public $chartsLoaded = false;
 
     // Profit Metrics
     public $totalProfit = 0;
+    public $drinksProfit = 0; // Drinks: stock profit at the price charged
+    public $snookerProfit = 0; // Snooker: coin revenue. Coins have no cost, so all of it is profit.
     public $averageProfitMargin = 0;
     public $profitGrowth = 0;
 
@@ -474,10 +476,15 @@ private function calculateProfitMetrics()
         'total_profit_raw' => $result->total_profit,
     ]);
 
-    $this->totalProfit = (float) ($result->total_profit ?? 0);
+    // Snooker is part of the gross profit. It is read here, not from calculateSnookerMetrics(), because that
+    // one may run after this (the two are called in different orders). Coins have no stock cost.
+    $this->drinksProfit = round((float) ($result->total_profit ?? 0), 2);
+    $this->snookerProfit = round((float) DailySalesSummary::whereBetween('sales_date', [$this->startDate, $this->endDate])->sum('snooker'), 2);
+    $this->totalProfit = round($this->drinksProfit + $this->snookerProfit, 2);
 
-    $this->grossProfitMargin = $this->drinksTotal > 0
-        ? ($this->totalProfit / $this->drinksTotal) * 100
+    $salesBase = (float) $this->drinksTotal + $this->snookerProfit;
+    $this->grossProfitMargin = $salesBase > 0
+        ? ($this->totalProfit / $salesBase) * 100
         : 0;
 
 
@@ -651,7 +658,7 @@ private function calculateFoodProductSales(): void
         ->whereBetween('fo.business_date', [$this->startDate, $this->endDate])
         ->where('fo.status', '!=', FoodOrder::STATUS_CANCELLED)
         // Online orders with a promo code earn less: the item prices come off by the order's discount.
-        ->selectRaw('oi.product_name, SUM(oi.quantity) as quantity, SUM(oi.line_total * (100 - COALESCE(o.discount_percent, 0)) / 100.0) as revenue')
+        ->selectRaw('oi.product_name, SUM(oi.quantity) as quantity, SUM(oi.line_total) as revenue')
         ->groupBy('oi.product_name')
         ->orderByDesc('quantity')
         ->get();
@@ -719,7 +726,8 @@ private function calculateInventoryMetrics()
         })
         ->count();
 
-    $cogs = $this->drinksTotal - $this->totalProfit;
+    // Cost of the drinks sold. Snooker has no stock cost, so only the drinks profit comes off the drinks sales.
+    $cogs = $this->drinksTotal - $this->drinksProfit;
     $startInventory = $this->getInventoryValueAtDate($this->startDate);
     $this->averageInventoryValue = ($startInventory + $this->totalInventoryValue) / 2;
     $this->inventoryTurnoverRate = $this->averageInventoryValue > 0
@@ -1099,7 +1107,8 @@ private function calculateGrowthRates()
 
     $previousRevenue   = (float) ($prevDrinksRow->drinks_total ?? 0);
     $previousItemsSold = (float) ($prevItemsRow->units_sold ?? 0);
-    $previousProfit    = (float) ($prevSummaries->total_profit ?? 0);
+    // Gross profit includes snooker revenue (see calculateProfitMetrics), so the previous period does too.
+    $previousProfit    = (float) ($prevSummaries->total_profit ?? 0) + (float) ($prevSummaries->snooker ?? 0);
     $previousFoodSales = (float) ($prevSummaries->food_total ?? 0);
 
     $previousExpenses = DB::table('stocks')

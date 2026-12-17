@@ -760,11 +760,11 @@ class OrderService
      * a repeated webhook or a second visit to the tracking page changes nothing. Returns true only for
      * the call that actually confirmed it (the caller then sends the customer's text).
      */
-    public function confirmOnlinePayment(Order $order, OrderPayment $payment): bool
+    public function confirmOnlinePayment(Order $order, OrderPayment $payment, string $method = 'momo'): bool
     {
         $confirmed = false;
 
-        $this->locked($order, function (Order $order) use ($payment, &$confirmed) {
+        $this->locked($order, function (Order $order) use ($payment, $method, &$confirmed) {
             if ($order->status !== Order::STATUS_AWAITING_PAYMENT) {
                 return $order;
             }
@@ -774,13 +774,14 @@ class OrderService
             $order->update([
                 'status' => Order::STATUS_PENDING,
                 'payment_status' => Order::PAYMENT_PAID,
-                'payment_method' => 'momo',
+                'payment_method' => $method,
                 'paid_at' => $now,
             ]);
 
             $payment->update(['status' => OrderPayment::STATUS_PAID, 'paid_at' => $now]);
 
             app(FoodOrderService::class)->sync($order);
+            app(FoodSalesService::class)->refreshSavedDay(app(PriceService::class)->businessDate());
 
             $confirmed = true;
 

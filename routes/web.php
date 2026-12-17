@@ -9,6 +9,7 @@ use App\Http\Controllers\ProductController;
 use App\Http\Controllers\UserAuthController;
 use App\Livewire\Pages\Analytics;
 use App\Livewire\Pages\CoinRequests;
+use App\Livewire\Pages\SnookerCounts;
 use App\Livewire\Pages\CompletedOrders;
 use App\Livewire\Pages\Dashboard;
 use App\Livewire\Pages\DebtPayments;
@@ -61,6 +62,8 @@ Route::middleware(['auth', 'must.change.password'])->group(function () {
     Route::get('kitchen', Kitchen::class)->name('kitchen')->middleware('permission:kitchen,view');
 
     Route::get('coin-requests', CoinRequests::class)->name('coin-requests')->middleware('permission:coin_requests,view');
+
+    Route::get('snooker-count', SnookerCounts::class)->name('snooker-count')->middleware('permission:coin_requests,view');
 
     Route::get('products', Products::class)->name('products')->middleware('permission:products,view');
 

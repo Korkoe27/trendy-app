@@ -150,7 +150,7 @@ class OnlineOrderService
      *
      * @param  array<int, int>  $items  product id => quantity
      *
-     * @return array{order: Order, payment_url: string}
+     * @return array{order: Order, redirect_url: string}
      *
      * @throws \DomainException
      */
@@ -180,7 +180,34 @@ class OnlineOrderService
 
         Log::info('Online order placed', ['order' => $order->code, 'phone' => Phone::mask($order->customer_phone), 'total' => (float) $order->total]);
 
-        return ['order' => $order, 'payment_url' => $this->startPayment($order)];
+        // A code that takes the whole bill leaves nothing to pay, so the order is confirmed here and Paystack is not called.
+        if ((float) $order->total <= 0) {
+            return ['order' => $order, 'redirect_url' => $this->confirmFree($order)];
+        }
+
+        return ['order' => $order, 'redirect_url' => $this->startPayment($order)];
+    }
+
+    /**
+     * An order fully covered by a 100% promo code: recorded as paid with a zero amount and sent to the bar
+     * straight away. Returns the tracking page the customer is sent to.
+     */
+    private function confirmFree(Order $order): string
+    {
+        $payment = OrderPayment::create([
+            'order_id' => $order->id,
+            'client_reference' => 'FREE-'.$order->code,
+            'phone' => $order->customer_phone,
+            'channel' => 'promo',
+            'amount' => 0,
+            'status' => OrderPayment::STATUS_INITIATED,
+        ]);
+
+        if ($this->orders->confirmOnlinePayment($order->fresh(), $payment->fresh(), 'promo')) {
+            $this->sms->received($order->fresh());
+        }
+
+        return route('online.track', ['code' => $order->code, 't' => $order->tracking_token]);
     }
 
     /** @throws \DomainException */

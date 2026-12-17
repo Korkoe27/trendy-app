@@ -83,7 +83,7 @@ class InventoryOnlineOrdersTest extends TestCase
         $this->onlineOrder(70, null); // never paid
         $this->onlineOrder(40, '2026-11-13 22:00:00'); // another day
 
-        $this->assertSame(['orders' => 2, 'revenue' => 210.0], app(OnlineSalesService::class)->forDate('2026-11-14'));
+        $this->assertSame(['orders' => 2, 'revenue' => 210.0, 'discounts' => 0.0], app(OnlineSalesService::class)->forDate('2026-11-14'));
 
         Livewire::test(Inventory::class)
             ->call('openTakeInventoryModal')

@@ -54,7 +54,6 @@ class Inventory extends Component
     public $selectedDate;
 
     // Form data
-    public $onTheHouse = '';
 
     public $snooker = '';
 
@@ -118,7 +117,6 @@ class Inventory extends Component
         'cashAmount' => 'required|numeric|min:0',
         'momoAmount' => 'required|numeric|min:0',
         'hubtelAmount' => 'required|numeric|min:0',
-        'onTheHouse' => 'nullable|numeric|min:0',
     ];
 
     public function updatedCashAmount($value)
@@ -187,6 +185,18 @@ class Inventory extends Component
     }
 
     /** What the form shows in place of a Snooker box for the chosen sales date. */
+    /** The on-the-house amount for a sales date: the promo discounts on that day's online orders. */
+    private function onTheHouseFor($date): float
+    {
+        return app(OnlineSalesService::class)->forDate($date ?: $this->defaultRecordDate())['discounts'];
+    }
+
+    /** What the form shows for On the House. It is worked out from the day's discounts, not typed in. */
+    public function getOnTheHouseSummaryProperty(): float
+    {
+        return $this->onTheHouseFor($this->salesDate ?: null);
+    }
+
     public function getSnookerSummaryProperty(): array
     {
         $date = $this->salesDate ?: $this->defaultRecordDate();
@@ -326,16 +336,6 @@ class Inventory extends Component
         $this->foodTotal = $value;
     }
 
-    public function updatedOnTheHouse($value)
-    {
-        if ($value < 0) {
-            $this->onTheHouse = 0;
-
-            return;
-        }
-        $this->onTheHouse = $value;
-    }
-
     public function openTakeInventoryModal()
     {
         $this->showTakeInventoryModal = true;
@@ -363,7 +363,6 @@ class Inventory extends Component
         $this->hubtelAmount = $this->editingOriginalRecord['total_hubtel'];
         $this->foodTotal = $this->editingOriginalRecord['food_total'];
         $this->snooker = $this->editingOriginalRecord['snooker'];
-        $this->onTheHouse = $this->editingOriginalRecord['on_the_house'] ?? 0;
 
         // Load existing product stocks
         $this->loadEditingProductStocks();
@@ -448,7 +447,6 @@ class Inventory extends Component
                     'cashAmount' => 'required|numeric|min:0',
                     'momoAmount' => 'required|numeric|min:0',
                     'hubtelAmount' => 'required|numeric|min:0',
-                    'onTheHouse' => 'nullable|numeric|min:0',
                 ]);
             } catch (\Illuminate\Validation\ValidationException $e) {
                 Log::debug('Validation failed', $e->errors());
@@ -764,7 +762,7 @@ class Inventory extends Component
                 'total_online' => app(OnlineSalesService::class)->forDate($salesDate)['revenue'],
                 'food_total' => $this->foodForSave($salesDate)['amount'],
                 ...$this->snookerForSave($salesDate),
-                'on_the_house' => (float) $this->onTheHouse,
+                'on_the_house' => $this->onTheHouseFor($salesDate),
                 'total_money' => $totalMoney, // This is correct now
                 'sales_date' => $salesDate, // Update date if changed
             ];
@@ -814,7 +812,6 @@ class Inventory extends Component
         $this->momoAmount = '';
         $this->hubtelAmount = '';
         $this->foodTotal = '';
-        $this->onTheHouse = '';
         $this->productStocks = [];
     }
 
@@ -845,7 +842,6 @@ class Inventory extends Component
                 'cashAmount' => 'required|numeric|min:0',
                 'momoAmount' => 'required|numeric|min:0',
                 'hubtelAmount' => 'required|numeric|min:0',
-                'onTheHouse' => 'nullable|numeric|min:0',
             ]);
         }
 
@@ -922,7 +918,6 @@ class Inventory extends Component
             'cashAmount' => 'required|numeric|min:0',
             'momoAmount' => 'required|numeric|min:0',
             'hubtelAmount' => 'required|numeric|min:0',
-            'onTheHouse' => 'nullable|numeric|min:0',
         ]);
 
         Log::debug('validated');
@@ -1163,7 +1158,7 @@ class Inventory extends Component
                     'total_hubtel' => (float) $this->hubtelAmount,
                     'total_online' => app(OnlineSalesService::class)->forDate($recordDate)['revenue'],
                     'food_total' => $this->foodForSave($recordDate)['amount'],
-                    'on_the_house' => (float) $this->onTheHouse,
+                    'on_the_house' => $this->onTheHouseFor($recordDate),
                     ...$this->snookerForSave($recordDate),
                     'product_id' => $mostSoldProductId,
                     'metadata' => json_encode([

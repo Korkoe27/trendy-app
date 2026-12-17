@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\DailySalesSummary;
 use App\Models\FoodOrder;
 use App\Models\FoodSales;
 use App\Models\OrderItem;
@@ -24,11 +25,9 @@ class FoodSalesService
         $orders = FoodOrder::whereDate('business_date', $date)->get(['id', 'status', 'total', 'items_count']);
         $counted = $orders->where('status', '!=', FoodOrder::STATUS_CANCELLED);
 
-        // Dish amounts come off the order's promo discount, so they add up to the food revenue.
         $breakdown = OrderItem::query()
-            ->join('orders', 'orders.id', '=', 'order_items.order_id')
             ->whereIn('order_items.food_order_id', $counted->pluck('id'))
-            ->selectRaw('order_items.product_name, SUM(order_items.quantity) as quantity, SUM(order_items.line_total * (100 - COALESCE(orders.discount_percent, 0)) / 100.0) as amount')
+            ->selectRaw('order_items.product_name, SUM(order_items.quantity) as quantity, SUM(order_items.line_total) as amount')
             ->groupBy('order_items.product_name')
             ->orderByRaw('amount DESC')
             ->get()
@@ -58,13 +57,43 @@ class FoodSalesService
         $day = $this->forDate($date);
 
         return FoodSales::updateOrCreate(['sales_date' => $date], [
+            ...$this->summaryValues($day),
+            'recorded_by' => $by?->id,
+            'recorded_at' => now(),
+        ]);
+    }
+
+    /**
+     * Online food is paid after the food may already be counted (payment comes in later, by the webhook or
+     * the tracking page). Once a day's food is saved, its saved figures are brought up to date, so the
+     * saved day and Analytics match the food orders. A day that was never counted is left alone: its
+     * count reads the food orders when it is saved.
+     */
+    public function refreshSavedDay(Carbon|string $date): void
+    {
+        $date = Carbon::parse($date)->toDateString();
+        $saved = FoodSales::whereDate('sales_date', $date)->first();
+
+        if (! $saved) {
+            return;
+        }
+
+        $day = $this->forDate($date);
+
+        $saved->update($this->summaryValues($day));
+
+        DailySalesSummary::whereDate('sales_date', $date)->update(['food_total' => $day['revenue']]);
+    }
+
+    /** @return array<string, mixed> */
+    private function summaryValues(array $day): array
+    {
+        return [
             'orders_count' => $day['orders'],
             'items_count' => $day['items'],
             'revenue' => $day['revenue'],
             'cancelled_count' => $day['cancelled'],
             'breakdown' => $day['breakdown'],
-            'recorded_by' => $by?->id,
-            'recorded_at' => now(),
-        ]);
+        ];
     }
 }

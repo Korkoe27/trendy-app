@@ -5,11 +5,13 @@ namespace Tests\Feature;
 use App\Livewire\Pages\Settings;
 use App\Models\AppSetting;
 use App\Models\Order;
+use App\Models\OrderPayment;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Services\FoodOrderService;
 use App\Services\FoodSalesService;
 use App\Services\OnlineOrderService;
+use App\Services\OnlineSalesService;
 use App\Services\OrderService;
 use App\Services\Payments\PaystackGateway;
 use App\Services\PromoCodeService;
@@ -215,16 +217,60 @@ class PromoCodeTest extends TestCase
         Http::assertSent(fn ($request) => $request->url() === self::PAYSTACK.'/transaction/initialize' && $request['amount'] === 12150);
     }
 
-    public function test_the_discount_is_on_the_food_sales_so_the_figures_match_what_was_paid(): void
+    public function test_a_100_percent_code_skips_paystack_and_records_the_order_as_paid(): void
+    {
+        $this->promo(['code' => 'FREEDAY', 'percent' => 100]);
+
+        $response = $this->checkout(['promo_code' => 'freeday']);
+
+        $order = Order::where('channel', Order::CHANNEL_ONLINE)->firstOrFail();
+
+        $response->assertRedirect(route('online.track', ['code' => $order->code, 't' => $order->tracking_token]));
+        Http::assertNothingSent();
+
+        $this->assertSame(0.0, (float) $order->total);
+        $this->assertSame(Order::STATUS_PENDING, $order->status);
+        $this->assertSame(Order::PAYMENT_PAID, $order->payment_status);
+        $this->assertSame('promo', $order->payment_method);
+        $this->assertNotNull($order->paid_at);
+        $this->assertSame(75.0 + 60.0, (float) $order->discount_amount);
+        $this->assertSame('paid', $order->payments()->firstOrFail()->status);
+    }
+
+    public function test_food_sales_stay_at_full_price_and_the_discount_is_on_the_house(): void
     {
         $this->promo();
 
         $order = app(OrderService::class)->placeOnline('Efua', '0241234567', 'pickup', null, [$this->jollof => 1], null, 'token-'.uniqid(), 'SAVE10');
         app(FoodOrderService::class)->sync($order);
 
-        $this->assertSame(67.5, (float) $order->fresh()->total);
-        $this->assertSame(67.5, app(FoodSalesService::class)->forDate('2026-12-13')['revenue']);
-        $this->assertSame(67.5, app(FoodSalesService::class)->forDate('2026-12-13')['breakdown'][0]['amount']);
+        $this->assertSame(67.5, (float) $order->fresh()->total);                                  // what the customer pays
+        $this->assertSame(75.0, app(FoodSalesService::class)->forDate('2026-12-13')['revenue']);   // the menu price
+        $this->assertSame(75.0, app(FoodSalesService::class)->forDate('2026-12-13')['breakdown'][0]['amount']);
+    }
+
+    public function test_the_on_the_house_amount_is_the_discounts_on_the_days_paid_online_orders(): void
+    {
+        $this->promo(['code' => 'FREEDAY', 'percent' => 100]);
+        $this->promo(['code' => 'SAVE10']);
+
+        $paid = app(OrderService::class)->placeOnline('Efua', '0241234567', 'pickup', null, [$this->jollof => 1], null, 'token-'.uniqid(), 'SAVE10');
+        $free = app(OrderService::class)->placeOnline('Kofi', '0249876543', 'pickup', null, [$this->beer => 1], null, 'token-'.uniqid(), 'FREEDAY');
+
+        $this->assertSame(0.0, app(OnlineSalesService::class)->forDate('2026-12-13')['discounts'], 'Unpaid orders are not counted yet.');
+
+        $this->assertTrue(app(OrderService::class)->confirmOnlinePayment($paid->fresh(), OrderPayment::create([
+            'order_id' => $paid->id, 'client_reference' => 'T-'.$paid->code, 'phone' => $paid->customer_phone,
+            'channel' => 'paystack', 'amount' => $paid->total, 'status' => OrderPayment::STATUS_PENDING,
+        ])));
+
+        $this->assertTrue(app(OrderService::class)->confirmOnlinePayment($free->fresh(), OrderPayment::create([
+            'order_id' => $free->id, 'client_reference' => 'T-'.$free->code, 'phone' => $free->customer_phone,
+            'channel' => 'promo', 'amount' => 0, 'status' => OrderPayment::STATUS_PENDING,
+        ]), 'promo'));
+
+        // SAVE10 on 75 = 7.50 off; FREEDAY on 30 = 30.00 off.
+        $this->assertSame(37.5, app(OnlineSalesService::class)->forDate('2026-12-13')['discounts']);
     }
 
     public function test_an_order_without_a_code_is_not_discounted(): void
