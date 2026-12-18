@@ -2,14 +2,14 @@
 
 use App\Http\Controllers\HubtelWebhookController;
 use App\Http\Controllers\OnlineOrderController;
-use App\Http\Controllers\PaystackWebhookController;
 use App\Http\Controllers\OrderReceiptController;
+use App\Http\Controllers\PaystackWebhookController;
 use App\Http\Controllers\PinResetController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\ProductImageController;
 use App\Http\Controllers\UserAuthController;
 use App\Livewire\Pages\Analytics;
 use App\Livewire\Pages\CoinRequests;
-use App\Livewire\Pages\SnookerCounts;
 use App\Livewire\Pages\CompletedOrders;
 use App\Livewire\Pages\Dashboard;
 use App\Livewire\Pages\DebtPayments;
@@ -19,11 +19,13 @@ use App\Livewire\Pages\Logs;
 use App\Livewire\Pages\Orders;
 use App\Livewire\Pages\Products;
 use App\Livewire\Pages\Settings;
+use App\Livewire\Pages\SnookerCounts;
 use App\Livewire\Pages\Spending;
 use App\Livewire\Pages\StockMovements;
 use App\Livewire\Pages\Stocks;
 use App\Livewire\Pages\Suppliers;
 use App\Livewire\Pages\Users;
+use App\Livewire\Pages\WaiterMenu;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 
@@ -45,9 +47,11 @@ Route::middleware(['auth'])->group(function () {
 Route::middleware(['auth', 'must.change.password'])->group(function () {
 
     // Log::info("Accessing protected routes");
-    Route::get('/dashboard', Dashboard::class)->name('dashboard');
+    Route::get('/dashboard', Dashboard::class)->name('dashboard')->middleware('land.snooker');
 
     Route::get('orders', Orders::class)->name('orders')->middleware('permission:orders,view');
+
+    Route::get('waiter-menu', WaiterMenu::class)->name('waiter-menu')->middleware('permission:orders,view');
 
     Route::get('completed-orders', CompletedOrders::class)->name('completed-orders')->middleware('permission:orders,view');
 
@@ -63,7 +67,7 @@ Route::middleware(['auth', 'must.change.password'])->group(function () {
 
     Route::get('coin-requests', CoinRequests::class)->name('coin-requests')->middleware('permission:coin_requests,view');
 
-    Route::get('snooker-count', SnookerCounts::class)->name('snooker-count')->middleware('permission:coin_requests,view');
+    Route::get('snooker-count', SnookerCounts::class)->name('snooker-count');
 
     Route::get('products', Products::class)->name('products')->middleware('permission:products,view');
 
@@ -111,7 +115,7 @@ Route::middleware(['guest'])->group(function () {
 Route::get('/', [OnlineOrderController::class, 'welcome'])->name('home');
 
 // Menu pictures are public, stored in the database and cached by the browser for a year.
-Route::get('products/{product}/image', [\App\Http\Controllers\ProductImageController::class, 'show'])->name('products.image');
+Route::get('products/{product}/image', [ProductImageController::class, 'show'])->name('products.image');
 
 // Online ordering from home: no login. Customers pay by mobile money through Paystack.
 Route::get('order', [OnlineOrderController::class, 'menu'])->name('online.menu');

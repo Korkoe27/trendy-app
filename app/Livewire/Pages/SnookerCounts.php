@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 
 /**
- * End-of-day snooker count: the coins on the table against the coins the bar gave out. The rules live in
- * SnookerCountService; this class only checks permissions and shapes the screen.
+ * End-of-day snooker count. The person counting chooses the business day and enters the coins left on
+ * the table. Expected coins are never shown here; the rules live in SnookerCountService.
  */
 class SnookerCounts extends Component
 {
@@ -21,14 +21,21 @@ class SnookerCounts extends Component
 
     public string $note = '';
 
-    public function mount(CoinRequestService $coins): void
+    public function mount(CoinRequestService $coins, SnookerCountService $counts): void
     {
+        $this->guard($counts);
+
         $this->date = $coins->businessDate()->toDateString();
     }
 
-    public function selectDay(string $date): void
+    /** Only people who may save a count can open this screen. */
+    private function guard(SnookerCountService $counts): void
     {
-        $this->date = $date;
+        abort_unless(Auth::user() && $counts->canCount(Auth::user()), 403);
+    }
+
+    public function updatedDate(): void
+    {
         $this->counted = '';
         $this->note = '';
         $this->resetErrorBag();
@@ -36,7 +43,7 @@ class SnookerCounts extends Component
 
     public function record(SnookerCountService $counts): void
     {
-        abort_unless(Auth::user()?->hasPermission('modify', 'coin_requests'), 403);
+        $this->guard($counts);
 
         try {
             $counts->record(Auth::user(), $this->date, $this->counted, $this->note);
@@ -53,12 +60,10 @@ class SnookerCounts extends Component
 
     public function render(SnookerCountService $counts)
     {
-        $day = $counts->forDate($this->date);
+        $this->guard($counts);
 
         return view('livewire.pages.snooker-counts', [
-            'day' => $day,
-            'days' => $counts->recent(),
-            'canCount' => Auth::user()->hasPermission('modify', 'coin_requests'),
+            'saved' => $counts->counted($this->date),
         ]);
     }
 }

@@ -179,7 +179,7 @@ class SnookerCountTest extends TestCase
         $this->counts->record($this->bartender, 'not-a-day', '1');
     }
 
-    public function test_the_page_saves_the_count_and_shows_the_difference(): void
+    public function test_the_page_saves_the_count_without_showing_the_expected_coins(): void
     {
         $this->giveCoins(10);
         $this->actingAs($this->bartender);
@@ -189,7 +189,9 @@ class SnookerCountTest extends TestCase
             ->set('counted', '8')
             ->call('record')
             ->assertHasNoErrors()
-            ->assertSee('Short by 2 coins');
+            ->assertSee('8 coins left')
+            ->assertDontSee('Short by 2 coins')
+            ->assertDontSee('Expected');
 
         $this->assertSame(2, SnookerCount::first()->difference_coins);
     }
@@ -213,16 +215,12 @@ class SnookerCountTest extends TestCase
             });
     }
 
-    public function test_the_page_refuses_a_count_from_someone_without_permission(): void
+    public function test_the_page_refuses_someone_without_permission(): void
     {
         $this->giveCoins(10);
         $this->actingAs($this->attendant);
 
-        Livewire::test(SnookerCounts::class)
-            ->set('date', self::DAY)
-            ->set('counted', '8')
-            ->call('record');
-
+        $this->get(route('snooker-count'))->assertForbidden();
         $this->assertSame(0, SnookerCount::count());
     }
 }

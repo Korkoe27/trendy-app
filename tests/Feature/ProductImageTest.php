@@ -143,6 +143,23 @@ class ProductImageTest extends TestCase
         $this->assertNull($beer->imageUrl());
     }
 
+    public function test_an_old_picture_whose_file_is_gone_gives_no_broken_image(): void
+    {
+        // Pictures saved to the disk before database storage are lost on a deploy: no URL, no broken image.
+        $beer = $this->beer();
+        $beer->update(['image_path' => 'products/gone.jpg']);
+
+        $this->assertNull($beer->fresh()->imageUrl());
+    }
+
+    public function test_the_picture_url_is_relative_so_the_host_and_scheme_do_not_matter(): void
+    {
+        $beer = $this->beer();
+        $this->uploadPicture($beer);
+
+        $this->assertStringStartsWith('/products/'.$beer->id.'/image?v=', $beer->fresh()->imageUrl());
+    }
+
     public function test_removing_the_picture_stops_it_being_served(): void
     {
         $beer = $this->beer();

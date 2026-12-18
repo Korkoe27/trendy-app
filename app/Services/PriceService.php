@@ -219,84 +219,66 @@ class PriceService
     {
         $start = Carbon::parse($start)->startOfDay();
         $end = Carbon::parse($end)->startOfDay();
-        $name = $name !== null && trim($name) !== '' ? mb_substr(trim($name), 0, 255) : null;
-
-        $entered = [];
-
-        foreach ($prices as $productId => $price) {
-            if ($price === null || trim((string) $price) === '') {
-                continue;
-            }
-
-            if (! is_numeric($price)) {
-                throw new \DomainException('Every custom price must be a number.');
-            }
-
-            $price = (float) $price;
-
-            if ($price != floor($price)) {
-                throw new \DomainException('Every price must be a whole number of cedis, for example 12.');
-            }
-
-            if ($price <= 0) {
-                throw new \DomainException('A custom price must be more than 0.');
-            }
-
-            if ($price > self::MAX_CUSTOM_PRICE) {
-                throw new \DomainException('A custom price cannot be more than '.number_format(self::MAX_CUSTOM_PRICE).'.');
-            }
-
-            $entered[(int) $productId] = $price;
-        }
+        $entered = $this->parsePrices($prices);
 
         $this->assertDays($start, $end);
-        $startTime = $endTime = null; // price days cover the whole session
 
-        return DB::transaction(function () use ($by, $start, $end, $entered, $name, $startTime, $endTime) {
-            $products = Product::where('is_active', true)->whereIn('id', array_keys($entered))->get(['id', 'selling_price'])->keyBy('id');
+        return $this->saveCustom($by, [
+            'starts_on' => $start->toDateString(), 'starts_time' => null,
+            'ends_on' => $end->toDateString(), 'ends_time' => null,
+        ], $entered, $name, null);
+    }
 
-            $changed = [];
+    /**
+     * Schedule a price day from exact moments (6 Jan 06:13 to 8 Jan 19:19). Times of day belong
+     * to the session they fall in, so 01:00 on the 8th closes the session that started on the 7th.
+     *
+     * @throws \DomainException
+     */
+    public function scheduleCustomAt(User $by, Carbon $from, Carbon $to, array $prices, ?string $name = null): PriceEvent
+    {
+        $entered = $this->parsePrices($prices);
 
-            foreach ($entered as $productId => $price) {
-                $product = $products[$productId] ?? null;
+        return $this->saveCustom($by, $this->windowFor($from, $to, checkStart: true), $entered, $name, null);
+    }
 
-                if (! $product) {
-                    throw new \DomainException('One of the products you priced is no longer available. Close this window and open it again.');
-                }
+    /**
+     * Change a scheduled price day: its name, its moments and its prices. A day that has started
+     * keeps its start (orders already priced stay as they were); only its end, name and prices
+     * change. Ended or cancelled days cannot be changed.
+     *
+     * @throws \DomainException
+     */
+    public function updateCustomAt(User $by, PriceEvent $event, Carbon $from, Carbon $to, array $prices, ?string $name = null): PriceEvent
+    {
+        $entered = $this->parsePrices($prices);
 
-                if (abs($price - round((float) $product->selling_price, 2)) >= 0.005) {
-                    $changed[$productId] = $price;
-                }
+        return DB::transaction(function () use ($by, $event, $from, $to, $entered, $name) {
+            $event = PriceEvent::whereKey($event->id)->lockForUpdate()->firstOrFail();
+
+            if ($event->cancelled_at) {
+                throw new \DomainException('This price day was cancelled, so it cannot be changed.');
             }
 
-            if ($changed === []) {
-                throw new \DomainException('Enter a custom price for at least one product (one that differs from its normal price).');
+            if (! $event->isCustom()) {
+                throw new \DomainException('Percentage price days cannot be edited. Cancel it and schedule the prices again.');
             }
 
-            $this->assertNoClash($start, $end, $startTime, $endTime, array_keys($changed));
+            $now = now();
+            $status = $event->statusOn($this->businessDate($now)->toDateString(), SessionClock::minuteOf($now));
 
-            $event = PriceEvent::create([
-                'name' => $name,
-                'starts_on' => $start->toDateString(),
-                'ends_on' => $end->toDateString(),
-                'starts_time' => $startTime,
-                'ends_time' => $endTime,
-                'percent' => null,
-                'created_by' => $by->id,
-            ]);
+            if ($status === PriceEvent::STATUS_ENDED) {
+                throw new \DomainException('This price day has ended, so it cannot be changed.');
+            }
 
-            $event->products()->attach(collect($changed)->map(fn ($price) => ['custom_price' => $price])->all());
+            if ($status === PriceEvent::STATUS_ACTIVE) {
+                // Already running: the start stays where it was.
+                $from = SessionClock::instant($event->starts_on, $event->startTime() ? SessionClock::sessionMinute($event->startTime()) : 0);
 
-            $this->log($by, 'price_event_create', 'Scheduled VIP price day with custom prices', $event, [
-                'name' => $name,
-                'starts_on' => $event->starts_on,
-                'ends_on' => $event->ends_on,
-                'starts_time' => $startTime,
-                'ends_time' => $endTime,
-                'custom_prices' => $changed,
-            ]);
+                return $this->saveCustom($by, $this->windowFor($from, $to, checkStart: false), $entered, $name, $event);
+            }
 
-            return $event;
+            return $this->saveCustom($by, $this->windowFor($from, $to, checkStart: true), $entered, $name, $event);
         });
     }
 
@@ -418,6 +400,190 @@ class PriceService
         ];
     }
 
+    /**
+     * The window of a price day from two calendar moments. Times of day belong to the session they
+     * fall in: an end moment is taken a minute earlier, so 03:00 on the 8th ends the session that
+     * started on the 7th, and 01:00 on the 8th is still the 7th's session.
+     *
+     * @return array{starts_on: string, starts_time: string, ends_on: string, ends_time: string}
+     *
+     * @throws \DomainException
+     */
+    private function windowFor(Carbon $from, Carbon $to, bool $checkStart): array
+    {
+        if ($to->lte($from)) {
+            throw new \DomainException('The end must be after the start.');
+        }
+
+        $start = ['date' => $this->businessDate($from)->toDateString(), 'time' => $from->format('H:i')];
+        $end = ['date' => $this->businessDate($to->copy()->subMinute())->toDateString(), 'time' => $to->format('H:i')];
+
+        if ($checkStart) {
+            $this->assertDays(Carbon::parse($start['date']), Carbon::parse($end['date']));
+        }
+
+        if ($to->lte(now())) {
+            throw new \DomainException('The end time has already passed. Pick a later end.');
+        }
+
+        return ['starts_on' => $start['date'], 'starts_time' => $start['time'], 'ends_on' => $end['date'], 'ends_time' => $end['time']];
+    }
+
+    /**
+     * Calendar moments (Y-m-d\TH:i) for a price day, for the form. A day without times starts at the
+     * session's opening (the closing hour) and ends at the closing hour after its last session.
+     *
+     * @return array{from: string, to: string}
+     */
+    public function formWindow(PriceEvent $event): array
+    {
+        $from = SessionClock::instant($event->starts_on, $event->startTime() ? SessionClock::sessionMinute($event->startTime()) : 0);
+        $to = SessionClock::instant($event->ends_on, $event->endTime() ? SessionClock::endMinute($event->endTime()) : SessionClock::MINUTES);
+
+        return ['from' => $from->format('Y-m-d\TH:i'), 'to' => $to->format('Y-m-d\TH:i')];
+    }
+
+    /**
+     * The default for a new price day: from the start of today's session to its end.
+     *
+     * @return array{from: string, to: string}
+     */
+    public function defaultWindow(): array
+    {
+        $day = $this->businessDate();
+
+        return [
+            'from' => SessionClock::instant($day, SessionClock::opensMinute())->format('Y-m-d\TH:i'),
+            'to' => SessionClock::instant($day, SessionClock::MINUTES)->format('Y-m-d\TH:i'),
+        ];
+    }
+
+    /** The moment the session a calendar moment (Y-m-d\TH:i) falls in closes, or null if it is not a moment. */
+    public function sessionEndFor(string $moment): ?string
+    {
+        try {
+            $at = Carbon::createFromFormat('Y-m-d\TH:i', $moment);
+        } catch (\Throwable) {
+            return null; // a blank or half-typed start
+        }
+
+        return SessionClock::instant($this->businessDate($at), SessionClock::MINUTES)->format('Y-m-d\TH:i');
+    }
+
+    /**
+     * Whole-cedi prices typed per product. Blank prices are left out; a price equal to the normal
+     * price is still returned here and dropped by saveCustom ("unchanged").
+     *
+     * @param  array<int|string, mixed>  $prices
+     * @return array<int, float>
+     *
+     * @throws \DomainException
+     */
+    private function parsePrices(array $prices): array
+    {
+        $entered = [];
+
+        foreach ($prices as $productId => $price) {
+            if ($price === null || trim((string) $price) === '') {
+                continue;
+            }
+
+            if (! is_numeric($price)) {
+                throw new \DomainException('Every custom price must be a number.');
+            }
+
+            $price = (float) $price;
+
+            if ($price != floor($price)) {
+                throw new \DomainException('Every price must be a whole number of cedis, for example 12.');
+            }
+
+            if ($price <= 0) {
+                throw new \DomainException('A custom price must be more than 0.');
+            }
+
+            if ($price > self::MAX_CUSTOM_PRICE) {
+                throw new \DomainException('A custom price cannot be more than '.number_format(self::MAX_CUSTOM_PRICE).'.');
+            }
+
+            $entered[(int) $productId] = $price;
+        }
+
+        return $entered;
+    }
+
+    /**
+     * Create or update a custom price day from a window (see windowFor) and the entered prices.
+     *
+     * @param  array{starts_on: string, starts_time: ?string, ends_on: string, ends_time: ?string}  $window
+     * @param  array<int, float>  $entered  product id => price
+     *
+     * @throws \DomainException
+     */
+    private function saveCustom(User $by, array $window, array $entered, ?string $name, ?PriceEvent $editing): PriceEvent
+    {
+        $name = $name !== null && trim($name) !== '' ? mb_substr(trim($name), 0, 255) : null;
+
+        return DB::transaction(function () use ($by, $window, $entered, $name, $editing) {
+            $products = Product::where('is_active', true)->whereIn('id', array_keys($entered))->get(['id', 'selling_price'])->keyBy('id');
+
+            $changed = [];
+
+            foreach ($entered as $productId => $price) {
+                $product = $products[$productId] ?? null;
+
+                if (! $product) {
+                    throw new \DomainException('One of the products you priced is no longer available. Close this window and open it again.');
+                }
+
+                if (abs($price - round((float) $product->selling_price, 2)) >= 0.005) {
+                    $changed[$productId] = $price;
+                }
+            }
+
+            if ($changed === []) {
+                throw new \DomainException('Enter a custom price for at least one product (one that differs from its normal price).');
+            }
+
+            $this->assertNoClash($window, array_keys($changed), $editing?->id);
+
+            $attributes = [
+                'name' => $name,
+                'starts_on' => $window['starts_on'],
+                'starts_time' => $window['starts_time'],
+                'ends_on' => $window['ends_on'],
+                'ends_time' => $window['ends_time'],
+                'percent' => null,
+            ];
+
+            $pivot = collect($changed)->map(fn ($price) => ['custom_price' => $price])->all();
+
+            if ($editing) {
+                $editing->update($attributes);
+                $editing->products()->sync($pivot);
+                $event = $editing;
+                $action = 'price_event_update';
+                $description = 'Changed VIP price day';
+            } else {
+                $event = PriceEvent::create($attributes + ['created_by' => $by->id]);
+                $event->products()->attach($pivot);
+                $action = 'price_event_create';
+                $description = 'Scheduled VIP price day with custom prices';
+            }
+
+            $this->log($by, $action, $description, $event, [
+                'name' => $name,
+                'starts_on' => $event->starts_on,
+                'ends_on' => $event->ends_on,
+                'starts_time' => $event->starts_time,
+                'ends_time' => $event->ends_time,
+                'custom_prices' => $changed,
+            ]);
+
+            return $event;
+        });
+    }
+
     /** @throws \DomainException */
     private function assertDays(Carbon $start, Carbon $end): void
     {
@@ -432,27 +598,30 @@ class PriceService
 
     /**
      * Two events clash only if they share a product on a business date AND their windows overlap
-     * that day, so a 15:00 to 18:00 event and an 18:00 to closing event can sit side by side.
+     * that day, so a 15:00 to 18:00 event and an 18:00 to closing event can sit side by side. The
+     * event being edited is not compared with itself.
      *
+     * @param  array{starts_on: string, starts_time: ?string, ends_on: string, ends_time: ?string}  $window
      * @param  array<int, int>  $productIds
      *
      * @throws \DomainException
      */
-    private function assertNoClash(Carbon $start, Carbon $end, ?string $startTime, ?string $endTime, array $productIds): void
+    private function assertNoClash(array $window, array $productIds, ?int $exceptId = null): void
     {
         $candidates = PriceEvent::active()
-            ->where('starts_on', '<=', $end->toDateString())
-            ->where('ends_on', '>=', $start->toDateString())
+            ->when($exceptId, fn ($q) => $q->whereKeyNot($exceptId))
+            ->where('starts_on', '<=', $window['ends_on'])
+            ->where('ends_on', '>=', $window['starts_on'])
             ->whereHas('products', fn ($q) => $q->whereIn('products.id', $productIds))
             ->get();
 
         foreach ($candidates as $other) {
-            $from = max($start->toDateString(), $other->starts_on);
-            $to = min($end->toDateString(), $other->ends_on);
+            $from = max($window['starts_on'], $other->starts_on);
+            $to = min($window['ends_on'], $other->ends_on);
 
             for ($day = Carbon::parse($from); $day->lte(Carbon::parse($to)); $day->addDay()) {
                 $date = $day->toDateString();
-                [$s1, $e1] = SessionClock::window($date, $start->toDateString(), $end->toDateString(), $startTime, $endTime);
+                [$s1, $e1] = SessionClock::window($date, $window['starts_on'], $window['ends_on'], $window['starts_time'], $window['ends_time']);
                 [$s2, $e2] = $other->windowOn($date);
 
                 if (max($s1, $s2) < min($e1, $e2)) {

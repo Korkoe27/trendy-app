@@ -896,8 +896,8 @@
             <div class="bg-white rounded-lg p-5 sm:p-6 w-full max-w-3xl mx-4">
                 <div class="flex justify-between items-start mb-4">
                     <div>
-                        <h3 class="text-lg font-semibold text-gray-900">VIP Price Days</h3>
-                        <p class="text-sm text-gray-500">Type the exact price, in whole cedis, for each product on the days you pick. The whole session is covered, and prices go back to normal by themselves after the last day.</p>
+                        <h3 class="text-lg font-semibold text-gray-900">{{ $vipEditingId ? 'Edit VIP Price Day' : 'VIP Price Days' }}</h3>
+                        <p class="text-sm text-gray-500">Type the exact price, in whole cedis, for each product. Pick the exact start and end, date and time. Prices go back to normal by themselves at the end time.</p>
                     </div>
                     <button type="button" wire:click="closeVipModal" class="text-gray-400 hover:text-gray-600" aria-label="Close">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
@@ -913,19 +913,22 @@
                             @error('vipName') <div class="text-red-500 text-xs mt-1">{{ $message }}</div> @enderror
                         </div>
                         <div>
-                            <label for="vipStart" class="block text-xs font-semibold text-gray-600 uppercase mb-1">First day</label>
-                            <input id="vipStart" type="date" wire:model.live="vipStart" min="{{ $today }}"
-                                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-amber-400" />
+                            <label for="vipStart" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Starts (date and time)</label>
+                            <input id="vipStart" type="datetime-local" step="60" wire:model.live="vipStart" @disabled($vipStartLocked)
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-amber-400 disabled:bg-gray-100 disabled:text-gray-500" />
+                            @if ($vipStartLocked)
+                                <div class="text-xs text-gray-500 mt-1">This price day has started, so its start cannot change.</div>
+                            @endif
                             @error('vipStart') <div class="text-red-500 text-xs mt-1">{{ $message }}</div> @enderror
                         </div>
                         <div>
-                            <label for="vipEnd" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Last day (same as first for one day)</label>
-                            <input id="vipEnd" type="date" wire:model.live="vipEnd" min="{{ $vipStart ?: $today }}"
+                            <label for="vipEnd" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Ends (date and time)</label>
+                            <input id="vipEnd" type="datetime-local" step="60" wire:model.live="vipEnd" min="{{ $vipStart }}"
                                 class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-amber-400" />
                             @error('vipEnd') <div class="text-red-500 text-xs mt-1">{{ $message }}</div> @enderror
                         </div>
                         <div class="sm:col-span-2">
-                            <p class="text-xs text-gray-500">A price day covers the whole session, from opening until the closing hour (it runs past midnight).</p>
+                            <p class="text-xs text-gray-500">For example 4 Jan 2020 06:13 to 8 Jan 2020 19:19. Times past midnight belong to the session they fall in: 01:00 on the 8th is still the 7th's session.</p>
                         </div>
                     </div>
 
@@ -967,15 +970,24 @@
                             @endforelse
                         </div>
                     </div>
-                    @error('customPrices') <div class="text-red-500 text-xs">{{ $message }}</div> @enderror
+                    @error('customPrices') <div class="text-red-500 text-sm">{{ $message }}</div> @enderror
                     @error('customPrices.*') <div class="text-red-500 text-xs">{{ $message }}</div> @enderror
 
                     <div class="flex justify-end gap-3">
-                        <button type="button" wire:click="closeVipModal" class="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50">Close</button>
+                        @if ($vipEditingId)
+                            <button type="button" wire:click="closeVipModal" class="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50">Stop editing</button>
+                        @else
+                            <button type="button" wire:click="closeVipModal" class="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50">Close</button>
+                        @endif
                         <button type="submit" wire:loading.attr="disabled" wire:target="scheduleVipPrices"
                             class="px-4 py-2 bg-amber-500 text-white rounded-lg hover:bg-amber-600 font-semibold disabled:opacity-50">
-                            Apply prices
-                            @if ($vipStart) on {{ \Carbon\Carbon::parse($vipStart)->format('D j M') }}@if ($vipEnd && $vipEnd !== $vipStart) to {{ \Carbon\Carbon::parse($vipEnd)->format('D j M') }}@endif @endif
+                            @if ($vipEditingId)
+                                Save changes
+                            @elseif ($vipStart)
+                                Apply prices from {{ \Carbon\Carbon::parse($vipStart)->format('D j M H:i') }}
+                            @else
+                                Apply prices
+                            @endif
                         </button>
                     </div>
                 </form>
@@ -997,9 +1009,15 @@
                                 <p class="text-xs text-gray-500">{{ app(\App\Services\PriceService::class)->describeDays($event) }} · {{ $event->percentLabel() }} · {{ $event->products_count }} {{ \Illuminate\Support\Str::plural('product', $event->products_count) }}</p>
                             </div>
                             @if (in_array($status, ['active', 'upcoming'], true))
-                                <button type="button" wire:click="cancelVipEvent({{ $event->id }})"
-                                    wire:confirm="Cancel this price day? Prices go back to normal straight away."
-                                    class="px-3 py-1 text-xs font-semibold text-red-600 border border-red-200 rounded-lg hover:bg-red-50">Cancel</button>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    @if ($event->isCustom())
+                                        <button type="button" wire:click="editVipEvent({{ $event->id }})"
+                                            class="px-3 py-1 text-xs font-semibold text-amber-700 border border-amber-200 rounded-lg hover:bg-amber-50">Edit</button>
+                                    @endif
+                                    <button type="button" wire:click="cancelVipEvent({{ $event->id }})"
+                                        wire:confirm="Cancel this price day? Prices go back to normal straight away."
+                                        class="px-3 py-1 text-xs font-semibold text-red-600 border border-red-200 rounded-lg hover:bg-red-50">Cancel</button>
+                                </div>
                             @endif
                         </div>
                     @empty

@@ -63,6 +63,19 @@
             </a>
             @endhaspermission
 
+            <!-- Waiter menu (shown to customers: pictures and prices) -->
+            @haspermission('view','orders')
+            <a href="{{ route('waiter-menu') }}"
+               wire:navigate
+               wire:click="setActiveItem('waiter-menu'); closeSidebar()"
+               class="flex items-center gap-3 px-4 py-2.5 text-sm font-medium rounded-lg transition-colors duration-200 {{ request()->routeIs('waiter-menu') ? 'bg-black text-white' : 'bg-white text-gray-700 hover:bg-gray-100 hover:text-gray-900' }}">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5 shrink-0">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
+                </svg>
+                Menu
+            </a>
+            @endhaspermission
+
             <!-- Completed Orders Link -->
             @haspermission('view','orders')
             <a href="{{ route('completed-orders') }}"
@@ -100,9 +113,10 @@
                 </svg>
                 Snooker
             </a>
+            @endhaspermission
 
-            <!-- Snooker count (end-of-day coin count) Link -->
-            @haspermission('view','coin_requests')
+            <!-- Snooker count (coins left on the table) Link -->
+            @if (auth()->user()?->canCountSnooker())
             <a href="{{ route('snooker-count') }}"
                wire:navigate
                wire:click="setActiveItem('snooker-count'); closeSidebar()"
@@ -112,8 +126,7 @@
                 </svg>
                 Snooker Count
             </a>
-            @endhaspermission
-            @endhaspermission
+            @endif
 
             <!-- Inventory Link -->
             @haspermission('create','inventory')

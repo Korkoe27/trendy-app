@@ -306,7 +306,7 @@ class VipCustomPricingTest extends TestCase
             ->assertSee('Voltic Water')
             ->assertSee('Jollof Rice') // food is listed too
             ->set('vipName', 'Derby Night')
-            ->set('vipStart', '2026-10-31')
+            ->set('vipStart', '2026-10-31T15:00')
             ->set("customPrices.{$this->beer}", '15')
             ->set("customPrices.{$this->water}", '')
             ->call('scheduleVipPrices')

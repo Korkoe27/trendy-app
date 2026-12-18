@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\Stock;
 use App\Services\PriceService;
 use App\Support\SessionClock;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\{Auth,Log,Storage};
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -70,9 +71,16 @@ class Products extends Component
 
     public string $vipName = '';
 
+    /** Calendar moments as Y-m-d\TH:i (the browser's datetime-local value). */
     public string $vipStart = '';
 
     public string $vipEnd = '';
+
+    /** The price day being changed, or null for a new one. */
+    public ?int $vipEditingId = null;
+
+    /** A running price day keeps its start; only its end, name and prices can change. */
+    public bool $vipStartLocked = false;
 
     /** @var array<int, string> product id => custom price typed in the form */
     public array $customPrices = [];
@@ -856,9 +864,10 @@ class Products extends Component
         $this->authorizeVip();
 
         $this->resetErrorBag();
-        $this->vipName = '';
-        $this->customPrices = [];
-        $this->vipStart = $this->vipEnd = app(PriceService::class)->businessDate()->toDateString();
+        $this->resetVipForm();
+        $window = app(PriceService::class)->defaultWindow();
+        $this->vipStart = $window['from'];
+        $this->vipEnd = $window['to'];
         $this->showVipModal = true;
     }
 
@@ -866,13 +875,57 @@ class Products extends Component
     {
         $this->showVipModal = false;
         $this->resetErrorBag();
+        $this->resetVipForm();
+    }
+
+    private function resetVipForm(): void
+    {
+        $this->vipName = '';
+        $this->customPrices = [];
+        $this->vipEditingId = null;
+        $this->vipStartLocked = false;
+    }
+
+    /** Load a scheduled price day into the form to change its name, times or prices. */
+    public function editVipEvent($eventId)
+    {
+        $this->authorizeVip();
+        $this->resetErrorBag();
+
+        $event = PriceEvent::with('products')->find((int) $eventId);
+
+        if (! $event) {
+            return;
+        }
+
+        $prices = app(PriceService::class);
+        $now = now();
+        $status = $event->statusOn($prices->businessDate($now)->toDateString(), SessionClock::minuteOf($now));
+
+        if (! in_array($status, [PriceEvent::STATUS_ACTIVE, PriceEvent::STATUS_UPCOMING], true) || ! $event->isCustom()) {
+            $this->addError('vipEvents', 'Only running or upcoming price days with custom prices can be changed.');
+
+            return;
+        }
+
+        $window = $prices->formWindow($event);
+        $this->vipEditingId = $event->id;
+        $this->vipName = (string) $event->name;
+        $this->vipStart = $window['from'];
+        $this->vipEnd = $window['to'];
+        $this->vipStartLocked = $status === PriceEvent::STATUS_ACTIVE;
+        $this->customPrices = $event->products
+            ->mapWithKeys(fn ($product) => [$product->id => (string) (int) round((float) $product->pivot->custom_price)])
+            ->all();
+        $this->showVipModal = true;
     }
 
     public function updatedVipStart()
     {
-        // Keep a one-day event the default: the last day follows the first until it is changed.
-        if ($this->vipEnd === '' || $this->vipEnd < $this->vipStart) {
-            $this->vipEnd = $this->vipStart;
+        // Keep the end after the start: when the start moves to or past it, the end becomes the
+        // close of the session that start falls in (a one-session price day).
+        if ($this->vipEnd === '' || $this->vipEnd <= $this->vipStart) {
+            $this->vipEnd = app(PriceService::class)->sessionEndFor($this->vipStart) ?? $this->vipEnd;
         }
     }
 
@@ -883,20 +936,40 @@ class Products extends Component
 
         $this->validate([
             'vipName' => ['nullable', 'string', 'max:255'],
-            'vipStart' => ['required', 'date'],
-            'vipEnd' => ['required', 'date', 'after_or_equal:vipStart'],
+            'vipStart' => ['required', 'date_format:Y-m-d\TH:i'],
+            'vipEnd' => ['required', 'date_format:Y-m-d\TH:i'],
             'customPrices' => ['array'],
             'customPrices.*' => ['nullable', 'regex:/^\s*\d+(\.0+)?\s*$/', 'gt:0'],
         ], [
-            'vipStart.required' => 'Pick the first day.',
-            'vipEnd.required' => 'Pick the last day.',
-            'vipEnd.after_or_equal' => 'The last day cannot be before the first day.',
+            'vipStart.required' => 'Pick when the price day starts.',
+            'vipEnd.required' => 'Pick when the price day ends.',
+            'vipStart.date_format' => 'Pick a date and time for the start.',
+            'vipEnd.date_format' => 'Pick a date and time for the end.',
             'customPrices.*.regex' => 'Every price must be a whole number of cedis, for example 12.',
             'customPrices.*.gt' => 'A price must be more than 0.',
         ]);
 
+        $from = Carbon::createFromFormat('Y-m-d\TH:i', $this->vipStart);
+        $to = Carbon::createFromFormat('Y-m-d\TH:i', $this->vipEnd);
+        $prices = app(PriceService::class);
+
         try {
-            $event = app(PriceService::class)->scheduleCustom(Auth::user(), $this->vipStart, $this->vipEnd, $this->customPrices, $this->vipName);
+            if ($this->vipEditingId) {
+                $existing = PriceEvent::find($this->vipEditingId);
+
+                if (! $existing) {
+                    $this->addError('customPrices', 'This price day no longer exists. Close this window and open it again.');
+
+                    return;
+                }
+
+                $event = $prices->updateCustomAt(Auth::user(), $existing, $from, $to, $this->customPrices, $this->vipName);
+                $message = 'Price day updated: '.$prices->describeDays($event).'.';
+            } else {
+                $event = $prices->scheduleCustomAt(Auth::user(), $from, $to, $this->customPrices, $this->vipName);
+                $count = $event->products()->count();
+                $message = 'Prices for '.$count.' '.\Illuminate\Support\Str::plural('product', $count).' scheduled for '.$prices->describeDays($event).'.';
+            }
         } catch (\DomainException $e) {
             $this->addError('customPrices', $e->getMessage());
 
@@ -904,8 +977,8 @@ class Products extends Component
         }
 
         $this->showVipModal = false;
-        $this->customPrices = [];
-        session()->flash('message', 'Prices for '.$event->products()->count().' '.\Illuminate\Support\Str::plural('product', $event->products()->count()).' scheduled for '.app(PriceService::class)->describeDays($event).'.');
+        $this->resetVipForm();
+        session()->flash('message', $message);
     }
 
     public function cancelVipEvent($eventId)

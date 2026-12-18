@@ -83,14 +83,22 @@ class Product extends Model
         return (bool) $this->category?->isFood();
     }
 
-    /** The menu picture's URL, or null. Checks the MIME type, so the bytes are not loaded. */
+    /**
+     * The menu picture's URL, or null when there is no picture to show. A picture counts when its
+     * bytes are in the database or an older one is still on the disk; a missing file gives no URL,
+     * so the menu shows no picture rather than a broken one. The URL is relative, so it works
+     * whatever host or scheme the site is reached on.
+     */
     public function imageUrl(): ?string
     {
-        if (! $this->image_mime && ! $this->image_path) {
+        $stored = $this->image_mime !== null || $this->image_data !== null;
+        $onDisk = ! $stored && $this->image_path && \Illuminate\Support\Facades\Storage::disk('public')->exists($this->image_path);
+
+        if (! $stored && ! $onDisk) {
             return null;
         }
 
-        return route('products.image', ['product' => $this->id, 'v' => $this->updated_at?->timestamp]);
+        return route('products.image', ['product' => $this->id, 'v' => $this->updated_at?->timestamp], absolute: false);
     }
 
     /** Leaves the picture bytes out of a query, for lists that only need to know a picture exists. */

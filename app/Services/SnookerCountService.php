@@ -3,11 +3,9 @@
 namespace App\Services;
 
 use App\Models\ActivityLogs;
-use App\Models\CoinRequest;
 use App\Models\SnookerCount;
 use App\Models\User;
 use Carbon\Carbon;
-use Illuminate\Support\Collection;
 
 /**
  * The end-of-day snooker count. The expected figure is the coins the bar gave out that business day
@@ -36,14 +34,35 @@ class SnookerCountService
     }
 
     /**
+     * Who may save a count: the snooker board staff (snooker_count), or whoever already handles
+     * the coins at the bar (coin_requests modify). Snooker Counters have only the first.
+     */
+    public function canCount(User $user): bool
+    {
+        return $user->canCountSnooker();
+    }
+
+    /** The count saved for a business day, if any. Carries no expected figures. */
+    public function counted(Carbon|string $date): ?SnookerCount
+    {
+        try {
+            $date = $this->parseDate($date);
+        } catch (\DomainException) {
+            return null;
+        }
+
+        return SnookerCount::whereDate('business_date', $date)->first();
+    }
+
+    /**
      * Save (or correct) the count for a business day.
      *
      * @throws \DomainException
      */
     public function record(User $by, Carbon|string $date, mixed $counted, ?string $note = null): SnookerCount
     {
-        if (! $by->hasPermission('modify', 'coin_requests')) {
-            throw new \DomainException('Only the bar or a manager can count the snooker coins.');
+        if (! $this->canCount($by)) {
+            throw new \DomainException('Only the snooker board staff, the bar or a manager can count the snooker coins.');
         }
 
         $date = $this->parseDate($date);
@@ -82,18 +101,6 @@ class SnookerCountService
         ]);
 
         return $count;
-    }
-
-    /** The last business days with coins given, each with its count (if taken). */
-    public function recent(int $limit = 14): Collection
-    {
-        return CoinRequest::query()
-            ->where('status', CoinRequest::STATUS_GIVEN)
-            ->distinct()
-            ->orderByDesc('business_date')
-            ->limit($limit)
-            ->pluck('business_date')
-            ->map(fn ($day) => $this->forDate(Carbon::parse($day)));
     }
 
     /** Plain words for a difference: positive is short, negative is over. */

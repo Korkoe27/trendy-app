@@ -1,8 +1,11 @@
 <?php
 
-use App\Http\Middleware\{CheckPermission,MustChangePassword};
+use App\Http\Middleware\CheckPermission;
+use App\Http\Middleware\LandOnSnookerCount;
+use App\Http\Middleware\MustChangePassword;
 use Illuminate\Foundation\Application;
-use Illuminate\Foundation\Configuration\{Exceptions,Middleware};
+use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Foundation\Configuration\Middleware;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -16,8 +19,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->validateCsrfTokens(except: ['webhooks/*']);
 
         $middleware->alias([
-            'permission'=>CheckPermission::class,
-            'must.change.password'=>MustChangePassword::class,
+            'permission' => CheckPermission::class,
+            'must.change.password' => MustChangePassword::class,
+            'land.snooker' => LandOnSnookerCount::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

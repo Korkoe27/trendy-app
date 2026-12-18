@@ -431,11 +431,11 @@ class VipPricingTest extends TestCase
         $this->assertFalse((bool) Product::find($this->water)->is_vip);
 
         $page->call('openVipModal')
-            ->assertSet('vipStart', '2026-10-28')
+            ->assertSet('vipStart', '2026-10-28T15:00')
             ->assertSee('Club Beer')
             ->set('vipName', 'Derby Night')
-            ->set('vipStart', '2026-10-31')
-            ->assertSet('vipEnd', '2026-10-31')
+            ->set('vipStart', '2026-10-31T15:00')
+            ->assertSet('vipEnd', '2026-11-01T05:00')
             ->set("customPrices.{$this->beer}", '13')
             ->call('scheduleVipPrices')
             ->assertHasNoErrors()
@@ -463,8 +463,8 @@ class VipPricingTest extends TestCase
             ->call('scheduleVipPrices')
             ->assertHasErrors(['customPrices.'.$this->beer => 'regex'])
             ->set("customPrices.{$this->beer}", '12')
-            ->set('vipStart', '2026-10-20') // in the past
-            ->set('vipEnd', '2026-10-20')
+            ->set('vipStart', '2026-10-20T15:00') // in the past
+            ->set('vipEnd', '2026-10-20T20:00')
             ->call('scheduleVipPrices')
             ->assertHasErrors(['customPrices'])
             ->assertSee('cannot be in the past');
