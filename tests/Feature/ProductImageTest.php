@@ -189,4 +189,56 @@ class ProductImageTest extends TestCase
 
         $this->get('/order')->assertOk()->assertSee('/products/'.$beer->id.'/image', false);
     }
+
+    /** PostgreSQL returns bytea as a stream resource; the picture must still come back as its bytes. */
+    public function test_a_picture_that_comes_back_from_postgres_as_a_stream_is_read_as_its_bytes(): void
+    {
+        $bytes = "RIFF\x00\x00\x00\x00WEBPVP8 some-picture-bytes\xff\xfe";
+        $product = Product::find($this->beer()->id);
+
+        $stream = fopen('php://temp', 'r+');
+        fwrite($stream, $bytes);
+        rewind($stream);
+        $product->setRawAttributes(array_merge($product->getAttributes(), [
+            'image_data' => $stream, 'image_mime' => 'image/webp',
+        ]));
+
+        $this->assertSame($bytes, $product->image_data);
+        $this->assertSame($bytes, $product->image_data, 'reading it again gives the same bytes');
+        $this->assertNotNull($product->imageUrl());
+    }
+
+    public function test_the_picture_is_stored_as_nul_free_base64_for_postgres(): void
+    {
+        $beer = $this->beer();
+        $this->uploadPicture($beer);
+
+        $stored = DB::table('products')->where('id', $beer->id)->value('image_data');
+
+        $this->assertIsString($stored);
+        $this->assertStringNotContainsString("\0", $stored, 'raw bytea parameters are cut off at NUL on PostgreSQL');
+
+        $bytes = base64_decode($stored, true);
+        $this->assertNotFalse($bytes);
+        $this->assertSame('image/webp', getimagesizefromstring($bytes)['mime']);
+        $this->assertSame($bytes, $beer->fresh()->image_data);
+    }
+
+    public function test_the_cleanup_migration_clears_truncated_picture_stubs(): void
+    {
+        $beer = $this->beer();
+        DB::table('products')->where('id', $beer->id)->update([
+            'image_data' => "RIFF\x1c\x3e", // cut off at the first NUL byte
+            'image_mime' => 'image/webp',
+        ]);
+
+        $migration = require base_path('database/migrations/2026_12_18_120000_clear_corrupted_product_images.php');
+        $migration->up();
+
+        $beer->refresh();
+        $this->assertNull($beer->image_data);
+        $this->assertNull($beer->image_mime);
+        $this->assertNull($beer->imageUrl());
+        $this->get(route('products.image', ['product' => $beer->id]))->assertNotFound();
+    }
 }

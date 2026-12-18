@@ -14,7 +14,7 @@ class ProductImageController extends Controller
         $cache = ['Cache-Control' => 'public, max-age=31536000, immutable'];
 
         // Pictures are stored in the database. Older ones may still be on the disk.
-        if ($product->image_data !== null) {
+        if ($product->image_data !== null && @getimagesizefromstring($product->image_data) !== false) {
             return response($product->image_data, 200, $cache + [
                 'Content-Type' => $product->image_mime ?: 'image/webp',
             ]);

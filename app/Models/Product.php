@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -81,6 +82,62 @@ class Product extends Model
     public function isFood(): bool
     {
         return (bool) $this->category?->isFood();
+    }
+
+    /**
+     * PostgreSQL (Supabase) hands a bytea column to PHP as a stream resource, while SQLite returns the
+     * bytes. Also, a raw binary string written into bytea through PDO is cut off at its first NUL
+     * byte (PostgreSQL reads the parameter as text), which destroys every WebP header. So the bytes
+     * are stored base64-encoded (plain ASCII, no NULs) and decoded on the way out.
+     */
+    protected function imageData(): Attribute
+    {
+        return Attribute::make(
+            get: function ($value) {
+                if ($value === null) {
+                    return null;
+                }
+
+                if (is_resource($value)) {
+                    rewind($value);
+                    $value = stream_get_contents($value);
+                }
+
+                if (! is_string($value) || $value === '') {
+                    return $value;
+                }
+
+                // Rows written before this fix hold raw image bytes (still valid on SQLite).
+                if (self::looksLikeImage($value)) {
+                    return $value;
+                }
+
+                $decoded = base64_decode($value, true);
+
+                return $decoded !== false ? $decoded : $value;
+            },
+            set: function ($value) {
+                if ($value === null) {
+                    return null;
+                }
+
+                if (is_resource($value)) {
+                    rewind($value);
+                    $value = stream_get_contents($value);
+                }
+
+                return is_string($value) ? base64_encode($value) : $value;
+            },
+        )->shouldCache();
+    }
+
+    private static function looksLikeImage(string $bytes): bool
+    {
+        return str_starts_with($bytes, 'RIFF')      // WebP
+            || str_starts_with($bytes, "\x89PNG\r\n\x1a\n")
+            || str_starts_with($bytes, "\xFF\xD8\xFF") // JPEG
+            || str_starts_with($bytes, 'GIF8')
+            || str_starts_with($bytes, 'BM');
     }
 
     /**
