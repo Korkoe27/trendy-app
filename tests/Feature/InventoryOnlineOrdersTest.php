@@ -109,7 +109,8 @@ class InventoryOnlineOrdersTest extends TestCase
 
         $summary = DB::table('daily_sales_summaries')->first();
         $this->assertSame(120.0, (float) $summary->total_online);
-        $this->assertSame(300.0, (float) $summary->total_money, 'online money is not part of the cash, MoMo and Hubtel total');
+        $this->assertSame(420.0, (float) $summary->total_money, 'the revenue is the 300 counted at the bar plus the 120 of online orders');
+        $this->assertSame(300.0, (float) $summary->total_cash + (float) $summary->total_momo + (float) $summary->total_hubtel, 'the counted amounts stay as they were typed');
     }
 
     public function test_a_day_with_no_online_orders_saves_zero(): void
@@ -125,5 +126,52 @@ class InventoryOnlineOrdersTest extends TestCase
             ->assertHasNoErrors();
 
         $this->assertSame(0.0, (float) DB::table('daily_sales_summaries')->value('total_online'));
+    }
+
+    private function takeDay(): int
+    {
+        Livewire::test(Inventory::class)
+            ->call('openTakeInventoryModal')
+            ->set('salesDate', '2026-11-14')
+            ->set('cashAmount', '300')
+            ->set('momoAmount', '0')
+            ->set('hubtelAmount', '0')
+            ->set("productStocks.{$this->beer}.closing_units", '90') // 10 beers at 30 = 300
+            ->call('submitInventory')
+            ->assertHasNoErrors();
+
+        return (int) DB::table('daily_sales_summaries')->value('id');
+    }
+
+    public function test_correcting_a_day_adds_online_orders_paid_since_to_the_revenue(): void
+    {
+        $this->onlineOrder(120, '2026-11-14 12:00:00');
+        $id = $this->takeDay();
+        $this->assertSame(420.0, (float) DB::table('daily_sales_summaries')->value('total_money'));
+
+        $this->onlineOrder(80, '2026-11-14 21:00:00'); // paid after the count was taken
+
+        Livewire::test(Inventory::class)
+            ->call('openEditModal', $id)
+            ->set("productStocks.{$this->beer}.closing_units", '90')
+            ->call('updateInventory')
+            ->assertHasNoErrors();
+
+        $summary = DB::table('daily_sales_summaries')->first();
+        $this->assertSame(200.0, (float) $summary->total_online);
+        $this->assertSame(500.0, (float) $summary->total_money, '300 counted at the bar plus 200 online');
+    }
+
+    public function test_the_day_details_show_the_online_money_in_the_total_and_the_expected_amount_without_food(): void
+    {
+        $this->onlineOrder(120, '2026-11-14 12:00:00');
+        $id = $this->takeDay();
+        DB::table('daily_sales_summaries')->where('id', $id)->update(['food_total' => 999, 'snooker' => 50]);
+
+        Livewire::test(Inventory::class)
+            ->call('openDetailsModal', $id)
+            ->assertSeeInOrder(['Sum Total', 'Collected', '420.00'])   // 300 counted + 120 online
+            ->assertSeeInOrder(['Expected Amount', '350.00'])           // 300 of drinks + 50 of snooker
+            ->assertSeeHtml('data-testid="details-online"');
     }
 }

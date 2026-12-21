@@ -57,7 +57,10 @@ class DailySalesSummaryFactory extends Factory
             $food = (float) ($extras['food'] ?? 0);
             $onTheHouse = (float) ($extras['on_the_house'] ?? 0);
 
-            $expected = $drinksTotal + $food - $onTheHouse;
+            $snooker = (float) ($extras['snooker'] ?? 0);
+
+            // Expected amount = drink sales + snooker sales, less promo discounts; food is not part of it.
+            $expected = $drinksTotal + $snooker - $onTheHouse;
             $collected = max(0, round($expected - (float) ($extras['shortfall'] ?? 0) + (float) ($extras['overage'] ?? 0), 2));
 
             $momo = round($collected * (float) ($extras['momo_share'] ?? 0.35), 2);
@@ -76,7 +79,7 @@ class DailySalesSummaryFactory extends Factory
                 'total_hubtel' => $hubtel,
                 'total_money' => round($cash + $momo + $hubtel, 2),
                 'food_total' => $food,
-                'snooker' => (float) ($extras['snooker'] ?? 0),
+                'snooker' => $snooker,
                 'on_the_house' => $onTheHouse,
                 'total_profit' => round($dailySales->sum('unit_profit'), 2),
                 'metadata' => json_encode(['demo' => true]),

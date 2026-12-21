@@ -210,6 +210,9 @@
                     <div class="flex-1">
                         <p class="text-sm font-medium text-gray-600">Food Sales</p>
                         <p class="text-3xl font-bold text-gray-900 mt-2">GH₵ {{ number_format($totalFoodSales, 2) }}</p>
+                        <p class="text-xs text-gray-600 mt-1" data-testid="food-sales-breakdown">
+                            In-person GH₵ {{ number_format($foodSalesInPerson, 2) }} &middot; Online GH₵ {{ number_format($foodSalesOnline, 2) }}
+                        </p>
                         <p class="text-xs text-gray-500 mt-1">Avg daily: GH₵ {{ number_format($averageDailyFoodSales, 2) }}</p>
                     </div>
                     <div class="flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium
@@ -260,6 +263,7 @@
                 <div class="p-4 bg-emerald-50 rounded-lg">
                     <p class="text-sm text-gray-600">Food Revenue</p>
                     <p class="text-2xl font-bold text-emerald-700">GH₵ {{ number_format($foodRevenue, 2) }}</p>
+                    <p class="text-xs text-gray-600 mt-1" data-testid="food-revenue-breakdown">In-person GH₵ {{ number_format($foodSalesInPerson, 2) }} &middot; Online GH₵ {{ number_format($foodSalesOnline, 2) }}</p>
                     <p class="text-xs text-gray-500 mt-1">Food sold in this period</p>
                 </div>
                 <div class="p-4 bg-red-50 rounded-lg">
@@ -656,7 +660,10 @@
                         <h3 class="text-lg font-semibold text-gray-900">Food Sold by Product</h3>
                         <p class="text-sm text-gray-500">Each dish sold in this period, and how many.</p>
                     </div>
-                    <span class="text-sm font-semibold text-gray-700">{{ number_format($foodProductsSoldTotal) }} sold</span>
+                    <div class="text-right">
+                        <span class="block text-sm font-semibold text-gray-700">{{ number_format($foodProductsSoldTotal) }} sold</span>
+                        <span class="block text-xs text-gray-600" data-testid="food-sold-breakdown">In-person {{ number_format($foodProductsSoldInPerson) }} &middot; Online {{ number_format($foodProductsSoldOnline) }}</span>
+                    </div>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-gray-200">

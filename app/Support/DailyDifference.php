@@ -3,47 +3,59 @@
 namespace App\Support;
 
 /**
- * The one rule for a day's collection difference, so Debt Payments, Analytics, the Excel export
- * and the Inventory screens always agree.
+ * The one rule for a day's collection difference, so Debt Payments, Analytics, the Excel export,
+ * the Dashboard and the Inventory screens always agree.
  *
- *   expected   = drinks + food - on the house + snooker shortfall
- *   collected  = cash + momo + hubtel          (snooker money is kept separate from these)
- *   difference = collected - expected          (negative = money missing)
+ *   collected       = cash + momo + hubtel + online      (the revenue the app records, `total_money`)
+ *   expected amount = drink sales + snooker sales        (both worked out by the app)
+ *   expected        = expected amount - on the house     (promo discounts: money that was never owed)
+ *   difference      = collected - expected               (negative = money missing)
  *
- * Snooker has no stock, so its record is the coins given from the bar: the day stores the money
- * those coins should have brought in (`snooker_expected`, NULL on days before the check existed).
- * Only a SHORTFALL (typed below expected) is counted; an excess is flagged but never allowed to
- * offset real shortfalls in drinks.
+ * Drinks come from the stock count and snooker from the coins the bar gave out, so neither is typed.
+ * Food has no part in the expected amount. Online orders are paid through Paystack and are added to
+ * the collected money.
  */
 class DailyDifference
 {
-    /** @param  object|array  $row  a daily_sales_summaries row */
-    public static function snookerShortfall($row): float
-    {
-        $expected = data_get($row, 'snooker_expected');
+    /** The collected money as SQL, for queries that add up many days. Mirrors collected(). */
+    public const COLLECTED_SQL = 'total_cash + total_momo + total_hubtel + COALESCE(total_online, 0)';
 
-        if ($expected === null) {
-            return 0.0;
-        }
+    /** The expected amount as SQL, for queries that add up many days. Mirrors expectedAmount(). */
+    public const EXPECTED_AMOUNT_SQL = 'drinks_total + COALESCE(snooker, 0)';
 
-        return max(0.0, round((float) $expected - (float) data_get($row, 'snooker', 0), 2));
-    }
-
-    /** @param  object|array  $row */
-    public static function expected($row): float
+    /**
+     * Drink sales plus snooker sales: what the app says the day sold, before promo discounts.
+     *
+     * @param  object|array  $row  a daily_sales_summaries row
+     */
+    public static function expectedAmount($row): float
     {
         return (float) data_get($row, 'drinks_total', 0)
-            + (float) data_get($row, 'food_total', 0)
-            - (float) data_get($row, 'on_the_house', 0)
-            + self::snookerShortfall($row);
+            + (float) data_get($row, 'snooker', 0);
     }
 
-    /** @param  object|array  $row */
+    /**
+     * What the day should have brought in: the expected amount less the promo discounts given.
+     *
+     * @param  object|array  $row
+     */
+    public static function expected($row): float
+    {
+        return self::expectedAmount($row) - (float) data_get($row, 'on_the_house', 0);
+    }
+
+    /**
+     * The revenue the app records for the day: what was counted in cash, momo and Hubtel, plus the
+     * online orders paid through Paystack.
+     *
+     * @param  object|array  $row
+     */
     public static function collected($row): float
     {
         return (float) data_get($row, 'total_cash', 0)
             + (float) data_get($row, 'total_momo', 0)
-            + (float) data_get($row, 'total_hubtel', 0);
+            + (float) data_get($row, 'total_hubtel', 0)
+            + (float) data_get($row, 'total_online', 0);
     }
 
     /** @param  object|array  $row */

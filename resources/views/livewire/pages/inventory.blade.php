@@ -132,11 +132,19 @@
                                         <div class="text-sm font-medium text-blue-600">
                                             GH₵ {{ number_format($record->food_total, 2) }}
                                         </div>
+                                        <div class="text-xs text-gray-500" data-testid="food-list-breakdown">
+                                            In-person {{ number_format($record->food_in_person, 2) }} &middot; Online {{ number_format($record->food_online, 2) }}
+                                        </div>
                                     </td>
                                     <td class="px-6 py-4 whitespace-nowrap">
                                         <div class="text-sm font-medium text-blue-600">
                                             GH₵ {{ number_format($record->snooker, 2) }}
                                         </div>
+                                        @if (auth()->user()?->isAdmin())
+                                            <div class="text-xs text-gray-500" data-testid="snooker-list-board">
+                                                {{ $record->board_amount === null ? 'Board not counted' : 'Board count GH₵ '.number_format($record->board_amount, 2) }}
+                                            </div>
+                                        @endif
                                     </td>
 
                                 <td class="px-6 py-4 whitespace-nowrap">
@@ -403,7 +411,7 @@
                     @php $onlineCheck = $this->onlineSummary; @endphp
                     <div class="w-full px-4 py-3 border border-emerald-200 bg-emerald-50 rounded-lg" data-testid="online-revenue">
                         <p class="text-2xl font-bold text-emerald-900">GH₵ {{ number_format($onlineCheck['amount'], 2) }}</p>
-                        <p class="text-sm text-emerald-800">From the online orders paid on this day: <strong>{{ $onlineCheck['orders'] }}</strong> {{ $onlineCheck['orders'] === 1 ? 'order' : 'orders' }}. Added automatically when you submit. Not part of the cash and MoMo total.</p>
+                        <p class="text-sm text-emerald-800">From the online orders paid on this day: <strong>{{ $onlineCheck['orders'] }}</strong> {{ $onlineCheck['orders'] === 1 ? 'order' : 'orders' }}. Added automatically when you submit, to the day's revenue. Do not count it in the cash and MoMo you enter.</p>
                     </div>
                 </div>
 
@@ -425,6 +433,10 @@
                         @if ($foodCheck['recorded_earlier'])
                             <p class="text-sm text-amber-800">Recorded earlier, before food orders. It is kept as it was.</p>
                         @else
+                            <p class="text-sm font-semibold text-amber-900" data-testid="food-form-breakdown">
+                                In-person GH₵ {{ number_format($foodCheck['in_person'], 2) }} ({{ $foodCheck['in_person_orders'] }} {{ $foodCheck['in_person_orders'] === 1 ? 'order' : 'orders' }})
+                                &middot; Online GH₵ {{ number_format($foodCheck['online'], 2) }} ({{ $foodCheck['online_orders'] }} {{ $foodCheck['online_orders'] === 1 ? 'order' : 'orders' }})
+                            </p>
                             <p class="text-sm text-amber-800">From the food orders: <strong>{{ $foodCheck['orders'] }}</strong> {{ $foodCheck['orders'] === 1 ? 'order' : 'orders' }}, {{ $foodCheck['items'] }} {{ $foodCheck['items'] === 1 ? 'dish' : 'dishes' }}. Added automatically when you submit.</p>
                             @if (! empty($foodCheck['breakdown']))
                                 <p class="mt-1 text-xs text-amber-700">{{ collect($foodCheck['breakdown'])->map(fn ($row) => $row['quantity'].'x '.$row['name'])->implode(', ') }}</p>
@@ -499,6 +511,20 @@
                         @endif
                         @if ($snookerCheck['waiting'] > 0)
                             <p class="mt-1 text-sm font-semibold text-amber-700" data-testid="snooker-waiting">{{ $snookerCheck['waiting'] }} {{ $snookerCheck['waiting'] === 1 ? 'coin request is' : 'coin requests are' }} still waiting for the bar and not counted yet.</p>
+                        @endif
+                        {{-- Two values: the amount from the coin requests above, and (admin only) what the snooker count says.
+                             The count is done after inventory is taken, by another attendant, who records the coins left in the board. --}}
+                        @if (auth()->user()?->isAdmin() && $snookerCheck['board'])
+                            @php $board = $snookerCheck['board']; @endphp
+                            <div class="mt-3 border-t border-green-200 pt-3" data-testid="snooker-board-expected">
+                                <p class="text-xs font-semibold text-green-700 uppercase tracking-wider">Expected from the snooker count</p>
+                                @if ($board['counted'])
+                                    <p class="text-2xl font-bold text-green-900">GH₵ {{ number_format($board['amount'], 2) }}</p>
+                                    <p class="text-sm text-green-800"><strong>{{ $board['coins'] }}</strong> {{ $board['coins'] === 1 ? 'coin' : 'coins' }} counted in the board at GH₵ {{ number_format($board['price'], 2) }} each, by {{ $board['by'] }}.</p>
+                                @else
+                                    <p class="text-sm text-green-800">Not counted yet. The snooker count is done after inventory is taken, by another attendant.</p>
+                                @endif
+                            </div>
                         @endif
                     </div>
                 </div>
@@ -669,7 +695,9 @@
                     $sumBoxes = collect($selectedRecord['products'] ?? [])->sum('boxes_sold');
                     $sumRevenue = collect($selectedRecord['products'] ?? [])->sum('revenue');
 
-                    $money = number_format($selectedRecord['total_money'] ?? 0, 2);
+                    // The one rule for collected / expected / difference lives in DailyDifference.
+                    $collected = \App\Support\DailyDifference::collected($selectedRecord);
+                    $money = number_format($collected, 2);
                     $snooker = number_format($selectedRecord['snooker'] ?? 0, 2);
                     $momo = number_format($selectedRecord['total_momo'] ?? 0, 2);
                     $cash = number_format($selectedRecord['total_cash'] ?? 0, 2);
@@ -678,17 +706,12 @@
                     $foodTotal = number_format($selectedRecord['food_total'] ?? 0, 2);
                     $onTheHouse = number_format($selectedRecord['on_the_house'] ?? 0, 2);
 
-                    $expected = number_format($selectedRecord['drinks_total'] ?? 0, 2);
+                    $drinkSales = number_format($selectedRecord['drinks_total'] ?? 0, 2);
                     $profit = number_format($selectedRecord['total_profit'] ?? 0, 2);
 
-                    $collected =
-                        ($selectedRecord['total_cash'] ?? 0) +
-                        ($selectedRecord['total_momo'] ?? 0) +
-                        ($selectedRecord['total_hubtel'] ?? 0);
-
-                    $expectedVal = ($selectedRecord['drinks_total'] ?? 0) + ($selectedRecord['food_total'] ?? 0);
-                    // $expectedVal = ($selectedRecord['drinks_total'] ?? 0) + ($selectedRecord['food_total'] ?? 0) + ($selectedRecord['snooker']);
-                    $difference = $collected - $expectedVal + $onTheHouse - ($selectedRecord['snooker_shortfall'] ?? 0);
+                    // Expected amount = drink sales + snooker sales. On the house (promo discounts) is taken off it.
+                    $expectedVal = number_format(\App\Support\DailyDifference::expectedAmount($selectedRecord), 2);
+                    $difference = \App\Support\DailyDifference::difference($selectedRecord);
                     $diffFormatted = number_format($difference, 2);
 
                     // Decide color classes and icons
@@ -730,7 +753,7 @@
                             </div>
                         </div>
 
-                        <div class="mt-4 grid grid-cols-3 gap-3 text-sm">
+                        <div class="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                             <div class="rounded-lg bg-white border border-green-100 p-3">
                                 <p class="text-xs text-gray-500">Momo</p>
                                 <p class="font-semibold text-gray-900">{{ $momo }}</p>
@@ -742,6 +765,10 @@
                             <div class="rounded-lg bg-white border border-green-100 p-3">
                                 <p class="text-xs text-gray-500">Hubtel</p>
                                 <p class="font-semibold text-gray-900">{{ $hubtel }}</p>
+                            </div>
+                            <div class="rounded-lg bg-white border border-green-100 p-3">
+                                <p class="text-xs text-gray-500">Online</p>
+                                <p class="font-semibold text-gray-900">{{ $online }}</p>
                             </div>
                         </div>
                     </div>
@@ -762,24 +789,19 @@
                             </div>
                         </div>
                         <div class="mt-4 flex items-center w-full gap-3 text-xs text-pink-700">
-                            <span class="rounded-full bg-pink-100 px-2 py-0.5 text-pink-600">Food, Drinks and others</span>
+                            <span class="rounded-full bg-pink-100 px-2 py-0.5 text-pink-600">Drink sales and snooker sales</span>
                         </div>
-                        <div class="mt-4 grid grid-cols-1 sm:grid-cols-3 w-full gap-3">
+                        <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 w-full gap-3">
                             <div class="rounded-lg bg-white border border-rose-100 p-4">
                                 <p class="text-xs text-gray-500">Drinks</p>
                                 <p class="mt-1 text-lg font-semibold text-rose-700">
-                                    {{ $selectedRecord['drinks_total'] }}</p>
+                                    {{ number_format($selectedRecord['drinks_total'] ?? 0, 2) }}</p>
                             </div>
                             <div class="rounded-lg bg-white border border-rose-100 p-4">
-                                <p class="text-xs text-gray-500">Food</p>
-                                <p class="mt-1 text-lg font-semibold text-rose-700">
-                                    {{ $selectedRecord['food_total'] }}</p>
-                            </div>
-                            {{-- <div class="rounded-lg bg-white border border-rose-100 p-4">
                                 <p class="text-xs text-gray-500">Snooker</p>
                                 <p class="mt-1 text-lg font-semibold text-rose-700">
-                                    {{ $selectedRecord['snooker'] }}</p>
-                            </div> --}}
+                                    {{ number_format($selectedRecord['snooker'] ?? 0, 2) }}</p>
+                            </div>
                         </div>
                     </div>
 
@@ -789,7 +811,7 @@
                             <div>
                                 <p class="text-xs font-medium text-gray-600 uppercase tracking-wider">Drink Sales
                                 </p>
-                                <p class="mt-2 text-2xl font-bold text-gray-900">GH₵ {{ $expected }}</p>
+                                <p class="mt-2 text-2xl font-bold text-gray-900">GH₵ {{ $drinkSales }}</p>
                             </div>
                             <div class="shrink-0 rounded-lg bg-gray-100 p-2">
                                 <svg class="w-6 h-6 text-gray-700" fill="none" stroke="currentColor"
@@ -806,6 +828,16 @@
                                 <p class="text-xs font-medium text-slate-600 uppercase tracking-wider">Snooker
                                 </p>
                                 <p class="mt-2 text-2xl font-bold text-slate-900">GH₵ {{ $snooker }}</p>
+                                @if (auth()->user()?->isAdmin())
+                                    @php $board = $selectedRecord['snooker_board'] ?? ['counted' => false]; @endphp
+                                    <p class="mt-1 text-xs text-slate-600" data-testid="snooker-details-board">
+                                        @if ($board['counted'])
+                                            Board count GH₵ {{ number_format($board['amount'], 2) }} ({{ $board['coins'] }} {{ $board['coins'] === 1 ? 'coin' : 'coins' }})
+                                        @else
+                                            Board not counted yet
+                                        @endif
+                                    </p>
+                                @endif
                             </div>
                             <div class="shrink-0 rounded-lg bg-slate-100 p-2">
                                 <svg class="w-6 h-6 text-slate-700" viewBox="0 0 24 24" fill="currentColor">
@@ -922,6 +954,9 @@
                             <div>
                                 <p class="text-xs font-medium text-teal-700 uppercase tracking-wider">Food Sales</p>
                                 <p class="mt-2 text-2xl font-bold text-teal-900">GH₵ {{ $foodTotal }}</p>
+                                <p class="mt-1 text-xs text-teal-800" data-testid="food-details-breakdown">
+                                    In-person GH₵ {{ number_format($selectedRecord['food_in_person'] ?? 0, 2) }} &middot; Online GH₵ {{ number_format($selectedRecord['food_online'] ?? 0, 2) }}
+                                </p>
                             </div>
                             <div class="shrink-0 rounded-lg bg-teal-100 p-2">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"
@@ -973,17 +1008,17 @@
                             </div>
                             <div class="flex items-center justify-between p-3 bg-blue-50/50">
                                 <span class="text-sm text-blue-700">Total</span>
-                                <span class="font-semibold text-blue-900">GH₵ {{ $collected }}</span>
+                                <span class="font-semibold text-blue-900">GH₵ {{ $money }}</span>
                             </div>
                             <div class="flex items-center justify-between p-3 bg-blue-50/50">
                                 <span class="text-sm text-red-700">Subtracting Costs Beared by the House</span>
                                 <span class="font-semibold text-red-700">GH₵
-                                    {{ $selectedRecord['on_the_house'] }}</span>
+                                    {{ number_format($selectedRecord['on_the_house'] ?? 0, 2) }}</span>
                             </div>
                             <div class="flex items-center justify-between p-3 bg-blue-50/50">
                                 <span class="text-sm text-green-800">Total Collected</span>
                                 <span class="font-semibold text-green-800">GH₵
-                                    {{ $collected - $selectedRecord['on_the_house'] }}</span>
+                                    {{ number_format($collected - ($selectedRecord['on_the_house'] ?? 0), 2) }}</span>
                             </div>
                         </div>
                     </div>

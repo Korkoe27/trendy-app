@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Services\CoinRequestService;
 use App\Services\DebtLedger;
+use App\Services\SnookerCountService;
 use App\Support\DailyDifference;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -476,7 +477,8 @@ class CoinRequestsTest extends TestCase
             ->assertDontSeeHtml('data-testid="snooker-waiting"');
     }
 
-    private function takeDay(?string $typedSnooker = null): void
+    /** $cash is what was counted at the bar: 600 for the 60 beers, plus any snooker money. */
+    private function takeDay(?string $typedSnooker = null, string $cash = '600'): void
     {
         DB::table('stocks')->insert([
             'product_id' => $this->beer, 'total_units' => 100, 'cost_price' => 6, 'cost_margin' => 4, 'total_cost' => 600,
@@ -489,7 +491,7 @@ class CoinRequestsTest extends TestCase
         $page = Livewire::test(Inventory::class)
             ->call('openTakeInventoryModal')
             ->set('salesDate', '2026-10-28')
-            ->set('cashAmount', '600') // 60 beers sold at 10
+            ->set('cashAmount', $cash)
             ->set('momoAmount', '0')
             ->set('hubtelAmount', '0')
             ->set('foodTotal', '0')
@@ -505,13 +507,13 @@ class CoinRequestsTest extends TestCase
     public function test_the_day_saves_the_coin_revenue_as_the_snooker_value_with_its_coins(): void
     {
         $this->giveCoins(12); // 120
-        $this->takeDay();
+        $this->takeDay(null, '720'); // 600 of drinks and 120 of snooker counted in the cash
 
         $summary = DB::table('daily_sales_summaries')->first();
         $this->assertSame(120.0, (float) $summary->snooker, 'filled in automatically');
         $this->assertSame(12, (int) $summary->snooker_coins);
         $this->assertSame(120.0, (float) $summary->snooker_expected);
-        $this->assertEqualsWithDelta(0.0, DailyDifference::snookerShortfall($summary), 0.001, 'nothing to compare any more');
+        $this->assertEqualsWithDelta(720.0, DailyDifference::expectedAmount($summary), 0.001, 'drink sales plus snooker sales');
         $this->assertEqualsWithDelta(0.0, DailyDifference::difference($summary), 0.001);
     }
 
@@ -532,33 +534,19 @@ class CoinRequestsTest extends TestCase
         $this->assertSame(0, (int) $summary->snooker_coins);
     }
 
-    public function test_an_older_snooker_shortfall_still_counts_as_a_loss_everywhere(): void
+    public function test_snooker_sales_are_part_of_the_expected_amount_everywhere(): void
     {
         $this->giveCoins(12);
-        $this->takeDay();
-        DB::table('daily_sales_summaries')->update(['snooker' => 100]); // a day recorded by hand before snooker was filled in automatically
+        $this->takeDay(); // only the 600 of drinks was counted: the 120 of snooker money is missing
 
         $summary = DB::table('daily_sales_summaries')->first();
-        $this->assertEqualsWithDelta(20.0, DailyDifference::snookerShortfall($summary), 0.001);
-        $this->assertEqualsWithDelta(-20.0, DailyDifference::difference($summary), 0.001);
-        $this->assertSame(20.0, (new DebtLedger)->monthlyDebt(Carbon::create(2026, 10, 1)));
+        $this->assertEqualsWithDelta(720.0, DailyDifference::expectedAmount($summary), 0.001);
+        $this->assertEqualsWithDelta(-120.0, DailyDifference::difference($summary), 0.001);
+        $this->assertSame(120.0, (new DebtLedger)->monthlyDebt(Carbon::create(2026, 10, 1)));
 
         $analytics = Livewire::test(Analytics::class)->set('timeframe', 'custom')->set('startDate', '2026-10-01')->set('endDate', '2026-10-31');
-        $this->assertEqualsWithDelta(-20.0, (float) $analytics->get('accumulatedLosses'), 0.01);
+        $this->assertEqualsWithDelta(-120.0, (float) $analytics->get('accumulatedLosses'), 0.01);
         $this->assertEqualsWithDelta(-(float) $analytics->get('accumulatedLosses'), (new DebtLedger)->monthlyDebt(Carbon::create(2026, 10, 1)), 0.01);
-    }
-
-    public function test_an_excess_does_not_offset_a_drinks_shortfall(): void
-    {
-        $this->giveCoins(12);
-        $this->takeDay();
-
-        DB::table('daily_sales_summaries')->update(['snooker' => 300, 'total_cash' => 580]); // 20 short on drinks, 180 over on snooker
-        $summary = DB::table('daily_sales_summaries')->first();
-
-        $this->assertEqualsWithDelta(0.0, DailyDifference::snookerShortfall($summary), 0.001);
-        $this->assertEqualsWithDelta(-20.0, DailyDifference::difference($summary), 0.001);
-        $this->assertSame(20.0, (new DebtLedger)->monthlyDebt(Carbon::create(2026, 10, 1)));
     }
 
     public function test_editing_an_old_day_with_no_coin_data_keeps_the_snooker_amount_it_had(): void
@@ -581,7 +569,7 @@ class CoinRequestsTest extends TestCase
         $this->assertNull($summary->snooker_expected);
     }
 
-    public function test_days_without_a_snooker_snapshot_are_unchanged(): void
+    public function test_days_recorded_by_hand_count_their_snooker_amount_in_the_expected_amount(): void
     {
         DB::table('daily_sales_summaries')->insert([
             'sales_date' => '2026-09-10', 'drinks_total' => 500, 'food_total' => 0, 'on_the_house' => 0,
@@ -591,8 +579,8 @@ class CoinRequestsTest extends TestCase
 
         $row = DB::table('daily_sales_summaries')->first();
         $this->assertNull($row->snooker_expected);
-        $this->assertEqualsWithDelta(-20.0, DailyDifference::difference($row), 0.001);
-        $this->assertSame(20.0, (new DebtLedger)->monthlyDebt(Carbon::create(2026, 9, 1)));
+        $this->assertEqualsWithDelta(-270.0, DailyDifference::difference($row), 0.001, '500 drinks + 250 snooker expected, 480 collected');
+        $this->assertSame(270.0, (new DebtLedger)->monthlyDebt(Carbon::create(2026, 9, 1)));
     }
 
     public function test_editing_a_day_takes_a_fresh_snapshot_of_the_coins_given(): void
@@ -693,5 +681,87 @@ class CoinRequestsTest extends TestCase
             ->assertSee('Snooker')
             ->assertDontSee('Coin Requests');
     }
-}
 
+    /** An admin who can use the stock count: the only user who sees the snooker count's money. */
+    private function adminWithInventory(): User
+    {
+        $admin = $this->userWith(['inventory' => ['view', 'create', 'modify'], 'coin_requests' => ['view']], 'Boss');
+        DB::table('roles')->where('id', $admin->role_id)->update(['name' => 'Admin']);
+
+        return $admin->fresh();
+    }
+
+    /** Text of the element with this data-testid, with entities decoded and spaces collapsed. */
+    private function shown($component, string $testId): string
+    {
+        $this->assertSame(1, preg_match('/data-testid="'.preg_quote($testId, '/').'"[^>]*>(.*?)<\/(?:p|div|span)>/s', $component->html(), $match), "{$testId} is on the page");
+
+        return trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($match[1]))));
+    }
+
+    public function test_the_admin_sees_the_snooker_count_beside_the_coin_requests_on_the_stock_count(): void
+    {
+        $this->giveCoins(12); // coin requests: GH₵ 120
+        app(SnookerCountService::class)->record($this->bartender, '2026-10-28', '8'); // 8 coins counted in the board
+        Carbon::setTestNow('2026-10-29 16:00:00');
+        $this->actingAs($this->adminWithInventory());
+
+        $page = Livewire::test(Inventory::class)->call('openTakeInventoryModal')->set('salesDate', '2026-10-28');
+
+        $page->assertSee('GH₵ 120.00'); // the first value, from the coin requests
+
+        // The second value: 8 coins counted in the board at GH₵ 10 a coin.
+        $text = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($page->html()))));
+        $this->assertStringContainsString('Expected from the snooker count GH₵ 80.00 8 coins counted in the board at GH₵ 10.00 each, by Akua.', $text);
+    }
+
+    public function test_a_day_not_counted_yet_says_so_to_the_admin_only(): void
+    {
+        $this->giveCoins(12);
+        Carbon::setTestNow('2026-10-29 16:00:00');
+
+        $this->actingAs($this->adminWithInventory());
+        $page = Livewire::test(Inventory::class)->call('openTakeInventoryModal')->set('salesDate', '2026-10-28');
+        $this->assertStringContainsString('Not counted yet. The snooker count is done after inventory is taken', html_entity_decode($page->html()));
+
+        $this->actingAs($this->manager);
+        $page = Livewire::test(Inventory::class)->call('openTakeInventoryModal')->set('salesDate', '2026-10-28');
+        $page->assertDontSeeHtml('data-testid="snooker-board-expected"');
+        $this->assertStringNotContainsString('Not counted yet. The snooker count', html_entity_decode($page->html()));
+    }
+
+    public function test_the_saved_days_show_the_snooker_count_to_the_admin_only(): void
+    {
+        $this->giveCoins(12);
+        $this->takeDay();
+        app(SnookerCountService::class)->record($this->bartender, '2026-10-28', '8');
+        $id = DB::table('daily_sales_summaries')->value('id');
+
+        $this->actingAs($this->adminWithInventory());
+        $page = Livewire::test(Inventory::class);
+        $this->assertSame('Board count GH₵ 80.00', $this->shown($page, 'snooker-list-board'));
+        $page->call('openDetailsModal', $id);
+        $this->assertSame('Board count GH₵ 80.00 (8 coins)', $this->shown($page, 'snooker-details-board'));
+
+        // The manager has the stock count but is not an admin: nothing of the count's money is on the page.
+        $this->actingAs($this->manager);
+        $page = Livewire::test(Inventory::class)->call('openDetailsModal', $id);
+        $page->assertDontSeeHtml('data-testid="snooker-list-board"')
+            ->assertDontSeeHtml('data-testid="snooker-details-board"');
+        $this->assertStringNotContainsString('80.00', $page->html());
+    }
+
+    public function test_a_saved_day_with_no_count_says_the_board_is_not_counted(): void
+    {
+        $this->giveCoins(12);
+        $this->takeDay();
+        $id = DB::table('daily_sales_summaries')->value('id');
+
+        $this->actingAs($this->adminWithInventory());
+        $page = Livewire::test(Inventory::class);
+
+        $this->assertSame('Board not counted', $this->shown($page, 'snooker-list-board'));
+        $page->call('openDetailsModal', $id);
+        $this->assertSame('Board not counted yet', $this->shown($page, 'snooker-details-board'));
+    }
+}

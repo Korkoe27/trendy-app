@@ -6,6 +6,7 @@ use App\Models\ActivityLogs;
 use App\Models\SnookerCount;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 
 /**
  * The end-of-day snooker count. The expected figure is the coins the bar gave out that business day
@@ -14,6 +15,9 @@ use Carbon\Carbon;
  */
 class SnookerCountService
 {
+    /** The price of a coin today, looked up once for counts on days that had no coins given. */
+    private ?float $currentPrice = null;
+
     public function __construct(private readonly CoinRequestService $coins) {}
 
     /**
@@ -31,6 +35,49 @@ class SnookerCountService
             'unit_price' => $this->unitPrice($given['coins'], $given['amount']),
             'count' => SnookerCount::whereDate('business_date', $date)->first(),
         ];
+    }
+
+    /**
+     * What one coin cost on the count's day: the money the coins given that day brought in, shared
+     * out over those coins. With no coins given that day, the game's price today.
+     */
+    public function unitPriceFor(SnookerCount $count): float
+    {
+        if ((int) $count->expected_coins > 0) {
+            return round((float) $count->expected_amount / (int) $count->expected_coins, 2);
+        }
+
+        return $this->currentPrice ??= $this->unitPrice(0, 0.0);
+    }
+
+    /**
+     * The snooker sales the coins in the board stand for: the coins counted times the price of a coin.
+     * Only the admin sees this figure, so callers ask for it only for an admin.
+     */
+    public function countedAmount(SnookerCount $count): float
+    {
+        return round((int) $count->counted_coins * $this->unitPriceFor($count), 2);
+    }
+
+    /**
+     * The counts for a run of business days, keyed by Y-m-d, for lists that show one beneath each day.
+     *
+     * @param  list<string>  $dates
+     * @return Collection<string, SnookerCount>
+     */
+    public function countsOn(array $dates): Collection
+    {
+        if ($dates === []) {
+            return collect();
+        }
+
+        $days = array_map(fn ($date) => Carbon::parse($date)->toDateString(), $dates);
+
+        return SnookerCount::query()
+            ->whereDate('business_date', '>=', min($days))
+            ->whereDate('business_date', '<=', max($days))
+            ->get()
+            ->keyBy(fn (SnookerCount $count) => $count->business_date->toDateString());
     }
 
     /**

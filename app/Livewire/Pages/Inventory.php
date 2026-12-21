@@ -13,7 +13,7 @@ use App\Services\CoinRequestService;
 use App\Services\FoodSalesService;
 use App\Services\OnlineSalesService;
 use App\Services\PriceService;
-use App\Support\DailyDifference;
+use App\Services\SnookerCountService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -214,6 +214,41 @@ class Inventory extends Component
             'amount' => $save['snooker'],
             'recorded_earlier' => $save['snooker_expected'] === null,
             'waiting' => (int) CoinRequest::whereDate('business_date', Carbon::parse($date)->toDateString())->where('status', CoinRequest::STATUS_REQUESTED)->count(),
+            // The second value: what the coins counted in the board stand for. Admin only (null for anyone else).
+            'board' => $this->boardCountFor($date),
+        ];
+    }
+
+    /**
+     * What the snooker count of a day says: the coins counted in the board and the sales they stand for
+     * (coins times the price of a coin). The count is taken after the stock count, by another attendant,
+     * so it may not exist yet. Only the admin may see this, so anyone else gets null and nothing is worked out.
+     *
+     * @return array{counted: bool, coins?: int, amount?: float, price?: float, by?: string, at?: Carbon}|null
+     */
+    private function boardCountFor($date): ?array
+    {
+        /** @var \App\Models\User|null $user */
+        $user = Auth::user();
+
+        if (! $user?->isAdmin()) {
+            return null;
+        }
+
+        $counts = app(SnookerCountService::class);
+        $count = $counts->counted($date);
+
+        if (! $count) {
+            return ['counted' => false];
+        }
+
+        return [
+            'counted' => true,
+            'coins' => (int) $count->counted_coins,
+            'amount' => $counts->countedAmount($count),
+            'price' => $counts->unitPriceFor($count),
+            'by' => $count->counted_by_name,
+            'at' => $count->counted_at,
         ];
     }
 
@@ -261,6 +296,11 @@ class Inventory extends Component
             'unfinished' => $day['unfinished'],
             'breakdown' => $day['breakdown'],
             'recorded_earlier' => ! $save['record'],
+            // The amount is the in-person food plus the online food; these are its two parts.
+            'in_person' => $day['in_person_revenue'],
+            'in_person_orders' => $day['in_person_orders'],
+            'online' => $day['online_revenue'],
+            'online_orders' => $day['online_orders'],
         ];
     }
 
@@ -752,8 +792,9 @@ class Inventory extends Component
                 DB::table('daily_sales')->insert(array_values($salesRows));
                 Log::debug('Inserted updated sales records', ['count' => count($salesRows)]);
             }
-            // Calculate total_money correctly: sum of all payment methods
-            $totalMoney = $this->cashAmount + $this->momoAmount + $this->hubtelAmount;
+            // total_money is the revenue the app records: cash, momo and Hubtel counted at the bar, plus the online sales.
+            $online = (float) app(OnlineSalesService::class)->forDate($salesDate)['revenue'];
+            $totalMoney = $this->cashAmount + $this->momoAmount + $this->hubtelAmount + $online;
 
             Log::info('Total money calculated: '.$totalMoney);
 
@@ -765,11 +806,11 @@ class Inventory extends Component
                 'total_cash' => (float) $this->cashAmount,
                 'total_momo' => (float) $this->momoAmount,
                 'total_hubtel' => (float) $this->hubtelAmount,
-                'total_online' => app(OnlineSalesService::class)->forDate($salesDate)['revenue'],
+                'total_online' => $online,
                 'food_total' => $this->foodForSave($salesDate)['amount'],
                 ...$this->snookerForSave($salesDate),
                 'on_the_house' => $this->onTheHouseFor($salesDate),
-                'total_money' => $totalMoney, // This is correct now
+                'total_money' => $totalMoney,
                 'sales_date' => $salesDate, // Update date if changed
             ];
 
@@ -1152,19 +1193,23 @@ class Inventory extends Component
             Log::debug('updated all stocks');
 
             if ($mostSoldProductId && $drinksTotal > 0) {
+                // Online orders are paid through Paystack, so they are not in the cash, momo or Hubtel counted at the bar.
+                $online = (float) app(OnlineSalesService::class)->forDate($recordDate)['revenue'];
+
                 // Replace the DB::table('daily_sales_summaries')->insert with:
                 DB::table('daily_sales_summaries')->insert([
                     'drinks_total' => $drinksTotal,
-                    'total_money' => $this->cashAmount + $this->momoAmount + $this->hubtelAmount,
+                    // The revenue the app records: what was counted at the bar plus the online sales.
+                    'total_money' => $this->cashAmount + $this->momoAmount + $this->hubtelAmount + $online,
                     'items_sold' => $totalItemsSold,
                     'total_profit' => $totalProfit,
                     'sales_date' => $recordDate,
                     'total_cash' => (float) $this->cashAmount,
                     'total_momo' => (float) $this->momoAmount,
                     'total_hubtel' => (float) $this->hubtelAmount,
-                    'total_online' => app(OnlineSalesService::class)->forDate($recordDate)['revenue'],
-                    'food_total' => $this->foodForSave($recordDate)['amount'],
-                    'on_the_house' => $this->onTheHouseFor($recordDate),
+                    'total_online' => $online,
+                    'food_total' => $this->foodForSave($recordDate)['amount'], // food orders for the day, online ones included
+                    'on_the_house' => $this->onTheHouseFor($recordDate), // discounted amounts from the promo codes used
                     ...$this->snookerForSave($recordDate),
                     'product_id' => $mostSoldProductId,
                     'metadata' => json_encode([
@@ -1217,12 +1262,13 @@ class Inventory extends Component
 
     public function getDailySalesRecords()
     {
-        return DB::table('daily_sales_summaries')
+        $records = DB::table('daily_sales_summaries')
             ->select(
                 'sales_date as date',
                 'total_cash',
                 'total_momo',
                 'total_hubtel',
+                'total_online',
                 'snooker',
                 'snooker_expected',
                 'drinks_total',
@@ -1234,6 +1280,27 @@ class Inventory extends Component
             )
             ->orderBy('sales_date', 'desc')
             ->paginate(15);
+
+        // Each day's food holds its online food; show how much of it that was beneath the total.
+        $onlineFood = app(FoodSalesService::class)->onlineRevenueByDay($records->pluck('date')->all());
+
+        // The snooker count of each day (what its coins stand for) is worked out for the admin only.
+        $snooker = app(SnookerCountService::class);
+        /** @var \App\Models\User|null $authUser */
+        $authUser = Auth::user();
+        $boardCounts = $authUser?->isAdmin() ? $snooker->countsOn($records->pluck('date')->all()) : collect();
+
+        $records->getCollection()->each(function ($record) use ($onlineFood, $boardCounts, $snooker) {
+            $day = Carbon::parse($record->date)->toDateString();
+
+            $record->food_online = min((float) $record->food_total, $onlineFood[$day] ?? 0.0);
+            $record->food_in_person = (float) $record->food_total - $record->food_online;
+
+            $count = $boardCounts->get($day);
+            $record->board_amount = $count ? $snooker->countedAmount($count) : null;
+        });
+
+        return $records;
     }
 
     public function getDailySalesRecord($recordId)
@@ -1267,6 +1334,10 @@ class Inventory extends Component
             ->where('ds.sales_date', $targetDate)
             ->get();
 
+        // The day's food is its in-person orders plus its online orders. A day recorded by hand before
+        // food orders existed has no online part.
+        $foodOnline = min((float) $summary->food_total, app(FoodSalesService::class)->forDate($targetDate)['online_revenue']);
+
         return [
             'id' => $recordId,
             'date' => $targetDate,
@@ -1277,10 +1348,12 @@ class Inventory extends Component
             'drinks_total' => $summary->drinks_total,
             'snooker' => $summary->snooker,
             'snooker_expected' => $summary->snooker_expected,
-            'snooker_shortfall' => DailyDifference::snookerShortfall($summary),
             'total_money' => $summary->total_money,
             'on_the_house' => $summary->on_the_house,
             'food_total' => $summary->food_total,
+            'snooker_board' => $this->boardCountFor($targetDate),
+            'food_online' => $foodOnline,
+            'food_in_person' => (float) $summary->food_total - $foodOnline,
             'total_profit' => $summary->total_profit,
             'products' => $dailySales,
         ];

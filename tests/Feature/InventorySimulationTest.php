@@ -88,13 +88,13 @@ class InventorySimulationTest extends TestCase
 
             $this->assertEqualsWithDelta($sales->sum('total_amount'), $summary->drinks_total, 0.01);
             $this->assertEqualsWithDelta(
-                $summary->total_cash + $summary->total_momo + $summary->total_hubtel,
+                $summary->total_cash + $summary->total_momo + $summary->total_hubtel + $summary->total_online,
                 $summary->total_money,
                 0.01
             );
 
             // Expected minus collected is a small unexplained gap (-15..+25), zero on most days.
-            $expected = $summary->drinks_total + $summary->food_total - $summary->on_the_house;
+            $expected = $summary->drinks_total + $summary->snooker - $summary->on_the_house;
             $gap = $expected - $summary->total_money;
             $this->assertGreaterThanOrEqual(-15.01, $gap);
             $this->assertLessThanOrEqual(25.01, $gap);

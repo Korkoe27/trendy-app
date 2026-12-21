@@ -35,6 +35,63 @@ class SalesChannelStatistics
     }
 
     /**
+     * The food sold in a range, in person and online, each counted once. The food saved with a counted
+     * day already holds that day's online food, so the online food of the counted days comes off it
+     * before the online food of every day is added. A day not counted yet still shows its online food.
+     *
+     * @return array{in_person: float, online: float, total: float}
+     */
+    public function food(string $startDate, string $endDate): array
+    {
+        $recorded = (float) DailySalesSummary::query()->whereBetween('sales_date', [$startDate, $endDate])->sum('food_total');
+        $online = $this->onlineFood($startDate, $endDate);
+        $inPerson = $recorded - $this->onlineFood($startDate, $endDate, recordedOnly: true);
+
+        return [
+            'in_person' => $this->money($inPerson),
+            'online' => $this->money($online),
+            'total' => $this->money($inPerson + $online),
+        ];
+    }
+
+    /**
+     * The same food split, one row per day in the range that has food, in person or online.
+     *
+     * @return array<string, array{in_person: float, online: float, total: float}> keyed by date
+     */
+    public function foodDaily(string $startDate, string $endDate): array
+    {
+        $recorded = DailySalesSummary::query()
+            ->whereBetween('sales_date', [$startDate, $endDate])
+            ->get(['sales_date', 'food_total'])
+            ->groupBy(fn ($row) => Carbon::parse($row->sales_date)->toDateString());
+
+        $onlineByDay = $this->onlineFoodByDay($startDate, $endDate);
+        $rows = [];
+
+        foreach (CarbonPeriod::create($startDate, $endDate) as $day) {
+            $date = $day->toDateString();
+            $counted = $recorded->get($date, collect());
+            $online = (float) ($onlineByDay[$date] ?? 0);
+
+            // Only a counted day's saved food holds its online food, so only then does it come off.
+            $inPerson = (float) $counted->sum('food_total') - ($counted->isNotEmpty() ? $online : 0.0);
+
+            if ($counted->isEmpty() && $online == 0.0) {
+                continue;
+            }
+
+            $rows[$date] = [
+                'in_person' => $this->money($inPerson),
+                'online' => $this->money($online),
+                'total' => $this->money($inPerson + $online),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
      * Everything the Analytics page shows for the channels: the split, the online detail and the
      * day-by-day figures. The split and the detail use the same paid online orders.
      *
@@ -115,11 +172,9 @@ class SalesChannelStatistics
         $summaries = fn (): Builder => DailySalesSummary::query()->whereBetween('sales_date', [$startDate, $endDate]);
 
         $drinks = (float) $summaries()->sum('drinks_total');
-        $recordedFood = (float) $summaries()->sum('food_total');
-        $onlineFood = $this->onlineFood($startDate, $endDate);
-
-        // The recorded food already holds the online food of the counted days.
-        $foodInPerson = $recordedFood - $this->onlineFood($startDate, $endDate, recordedOnly: true);
+        $food = $this->food($startDate, $endDate);
+        $onlineFood = $food['online'];
+        $foodInPerson = $food['in_person'];
         $inPerson = $drinks + $foodInPerson;
         $online = (float) $paid->sum('total');
         $total = $inPerson + $online;
@@ -315,11 +370,7 @@ class SalesChannelStatistics
             ->get(['sales_date', 'drinks_total', 'food_total'])
             ->groupBy(fn ($row) => Carbon::parse($row->sales_date)->toDateString());
 
-        $onlineFoodByDay = $this->onlineFoodQuery($startDate, $endDate)
-            ->selectRaw('food_orders.business_date as day, SUM(food_orders.total) as amount')
-            ->groupBy('food_orders.business_date')
-            ->get()
-            ->mapWithKeys(fn ($row) => [Carbon::parse($row->day)->toDateString() => (float) $row->amount]);
+        $onlineFoodByDay = $this->onlineFoodByDay($startDate, $endDate);
 
         $onlineByDay = $this->onlineByDay($paid)->keyBy('date');
 
@@ -343,6 +394,17 @@ class SalesChannelStatistics
         }
 
         return $rows;
+    }
+
+    /** @return array<string, float> the online food of each day, by the day the kitchen made it */
+    private function onlineFoodByDay(string $startDate, string $endDate): array
+    {
+        return $this->onlineFoodQuery($startDate, $endDate)
+            ->selectRaw('food_orders.business_date as day, SUM(food_orders.total) as amount')
+            ->groupBy('food_orders.business_date')
+            ->get()
+            ->mapWithKeys(fn ($row) => [Carbon::parse($row->day)->toDateString() => (float) $row->amount])
+            ->all();
     }
 
     private function money(float $amount): float

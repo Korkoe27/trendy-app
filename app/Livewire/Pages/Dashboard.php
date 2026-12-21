@@ -151,7 +151,7 @@ class Dashboard extends Component
     public function getTodayRevenueProperty()
     {
         $revenue = DailySalesSummary::whereDate('created_at', $this->displayDate)
-            ->sum(DB::raw('total_cash + total_momo + total_hubtel'));
+            ->sum(DB::raw(\App\Support\DailyDifference::COLLECTED_SQL));
         
         return number_format($revenue, 2);
     }

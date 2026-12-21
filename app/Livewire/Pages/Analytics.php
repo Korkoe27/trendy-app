@@ -73,6 +73,9 @@ public $chartsLoaded = false;
 
     // Food Sales Metrics - NEW
     public $totalFoodSales = 0;
+    // The food total is in-person orders plus online orders; these two are its breakdown.
+    public $foodSalesInPerson = 0;
+    public $foodSalesOnline = 0;
     public $averageDailyFoodSales = 0;
     public $foodSalesGrowth = 0;
 
@@ -89,6 +92,9 @@ public $chartsLoaded = false;
     public array $foodProductSales = [];
 
     public int $foodProductsSoldTotal = 0;
+    // ...of which sold on an in-person order and on an online order
+    public int $foodProductsSoldInPerson = 0;
+    public int $foodProductsSoldOnline = 0;
 
     // How often each foodstuff was bought in the period, and what was spent on it
     public array $foodstuffFrequency = [];
@@ -530,7 +536,7 @@ private function calculateLossMetrics()
     // Accumulated collection discrepancies
     $this->accumulatedLosses = 0;
     foreach ($summaries as $summary) {
-        // Same rule as Debt Payments (includes a snooker shortfall against the coins given).
+        // Same rule as Debt Payments and Inventory.
         $this->accumulatedLosses += \App\Support\DailyDifference::difference($summary);
     }
 
@@ -596,15 +602,20 @@ private function calculateLossMetrics()
 
 private function calculateFoodSalesMetrics()
 {
-    $summaries = $this->getCurrentPeriodSummaries();
+    // Food is the in-person orders plus the online orders, including online food on days not counted yet.
+    $food = app(SalesChannelStatistics::class)->food($this->startDate, $this->endDate);
 
-    $this->totalFoodSales = $summaries->sum('food_total');
+    $this->foodSalesInPerson = $food['in_person'];
+    $this->foodSalesOnline = $food['online'];
+    $this->totalFoodSales = $food['total'];
 
     $daysInPeriod = max(1, \Carbon\Carbon::parse($this->startDate)->diffInDays($this->endDate) + 1);
     $this->averageDailyFoodSales = $this->totalFoodSales / $daysInPeriod;
 
     Log::info('Analytics: Food sales calculated', [
         'total_food_sales' => $this->totalFoodSales,
+        'food_in_person' => $this->foodSalesInPerson,
+        'food_online' => $this->foodSalesOnline,
         'avg_daily_food' => round($this->averageDailyFoodSales, 2),
     ]);
 }
@@ -658,7 +669,7 @@ private function calculateFoodProductSales(): void
         ->whereBetween('fo.business_date', [$this->startDate, $this->endDate])
         ->where('fo.status', '!=', FoodOrder::STATUS_CANCELLED)
         // Online orders with a promo code earn less: the item prices come off by the order's discount.
-        ->selectRaw('oi.product_name, SUM(oi.quantity) as quantity, SUM(oi.line_total) as revenue')
+        ->selectRaw("oi.product_name, SUM(oi.quantity) as quantity, SUM(oi.line_total) as revenue, SUM(CASE WHEN o.channel = ? THEN oi.quantity ELSE 0 END) as online_quantity", [\App\Models\Order::CHANNEL_ONLINE])
         ->groupBy('oi.product_name')
         ->orderByDesc('quantity')
         ->get();
@@ -670,6 +681,8 @@ private function calculateFoodProductSales(): void
     ])->all();
 
     $this->foodProductsSoldTotal = (int) $rows->sum('quantity');
+    $this->foodProductsSoldOnline = (int) $rows->sum('online_quantity');
+    $this->foodProductsSoldInPerson = $this->foodProductsSoldTotal - $this->foodProductsSoldOnline;
 }
 
 private function calculateSnookerMetrics()
@@ -924,11 +937,11 @@ $this->leastPerformingProducts = $leastPerforming->toArray();
             DB::raw('SUM(snooker) as snooker'),
             DB::raw('SUM(total_profit) as profit'),
             DB::raw('SUM(items_sold) as items'),
-            DB::raw('SUM(total_cash + total_momo + total_hubtel) as total_collected'),
-            DB::raw('SUM(drinks_total + food_total) as expected_total'),
-            DB::raw('SUM(food_total) as food_sales'),
-            DB::raw('SUM(on_the_house) as on_the_house'),
-            DB::raw('SUM(CASE WHEN snooker_expected IS NOT NULL AND snooker_expected > snooker THEN snooker_expected - snooker ELSE 0 END) as snooker_shortfall')
+            // Same rule as Debt Payments and Inventory (see DailyDifference): collected includes online
+            // sales, and the expected amount is drink sales plus snooker sales.
+            DB::raw('SUM('.\App\Support\DailyDifference::COLLECTED_SQL.') as total_collected'),
+            DB::raw('SUM('.\App\Support\DailyDifference::EXPECTED_AMOUNT_SQL.') as expected_total'),
+            DB::raw('SUM(on_the_house) as on_the_house')
         )
         ->groupBy('sales_date')
         ->orderBy('sales_date')
@@ -944,13 +957,17 @@ $this->leastPerformingProducts = $leastPerforming->toArray();
         ];
     })->toArray();
 
-    $this->dailyFoodSalesData = $dailyData->map(function ($day) {
-        return [
-            'date' => Carbon::parse($day->sales_date)->format('M d'),
-            'full_date' => $day->sales_date,
-            'amount' => round($day->food_sales ?? 0, 2),
-        ];
-    })->toArray();
+    // Food per day: in-person plus online, with the two parts beside the total.
+    $this->dailyFoodSalesData = collect(app(SalesChannelStatistics::class)->foodDaily($this->startDate, $this->endDate))
+        ->map(fn ($day, $date) => [
+            'date' => Carbon::parse($date)->format('M d'),
+            'full_date' => $date,
+            'amount' => $day['total'],
+            'in_person' => $day['in_person'],
+            'online' => $day['online'],
+        ])
+        ->values()
+        ->toArray();
 
     // Collection discrepancies (signed difference)
     $this->dailyLossesData = $dailyData->map(function ($day) {
@@ -958,8 +975,8 @@ $this->leastPerformingProducts = $leastPerforming->toArray();
         $expected  = $day->expected_total ?? 0;
         $onHouse   = $day->on_the_house ?? 0;
 
-        // Snooker money is kept separate from the collected total; only a shortfall against the coins given counts.
-        $difference = $collected - $expected + $onHouse - ($day->snooker_shortfall ?? 0);
+        // On the house (promo discounts) was never owed, so it is added back.
+        $difference = $collected - $expected + $onHouse;
 
         return [
             'date' => Carbon::parse($day->sales_date)->format('M d'),
@@ -1109,7 +1126,7 @@ private function calculateGrowthRates()
     $previousItemsSold = (float) ($prevItemsRow->units_sold ?? 0);
     // Gross profit includes snooker revenue (see calculateProfitMetrics), so the previous period does too.
     $previousProfit    = (float) ($prevSummaries->total_profit ?? 0) + (float) ($prevSummaries->snooker ?? 0);
-    $previousFoodSales = (float) ($prevSummaries->food_total ?? 0);
+    $previousFoodSales = app(SalesChannelStatistics::class)->food($previousStartDate, $previousEndDate)['total'];
 
     $previousExpenses = DB::table('stocks')
         ->whereBetween('restock_date', [$previousStartDate, $previousEndDate])

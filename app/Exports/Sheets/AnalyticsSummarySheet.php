@@ -2,6 +2,8 @@
 
 namespace App\Exports\Sheets;
 
+use App\Services\SalesChannelStatistics;
+use App\Support\DailyDifference;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithTitle;
@@ -22,6 +24,9 @@ class AnalyticsSummarySheet implements FromCollection, WithHeadings, WithTitle, 
 
     public function collection(): \Illuminate\Support\Collection
     {
+        // The food of a day is its in-person orders plus its online orders; the sheet shows the online part beside it.
+        $food = app(SalesChannelStatistics::class)->foodDaily($this->startDate, $this->endDate);
+
         return DB::table('daily_sales_summaries')
             ->whereBetween('sales_date', [$this->startDate, $this->endDate])
             ->select(
@@ -34,28 +39,30 @@ class AnalyticsSummarySheet implements FromCollection, WithHeadings, WithTitle, 
                 DB::raw('SUM(total_cash) as cash'),
                 DB::raw('SUM(total_momo) as momo'),
                 DB::raw('SUM(total_hubtel) as hubtel'),
-                DB::raw('SUM(total_cash + total_momo + total_hubtel) as total_collected'),
-                DB::raw('SUM(drinks_total + food_total) as expected'),
-                DB::raw('SUM(on_the_house) as on_the_house'),
-                DB::raw('SUM(CASE WHEN snooker_expected IS NOT NULL AND snooker_expected > snooker THEN snooker_expected - snooker ELSE 0 END) as snooker_shortfall')
+                DB::raw('SUM(COALESCE(total_online, 0)) as online'),
+                DB::raw('SUM('.DailyDifference::COLLECTED_SQL.') as total_collected'),
+                DB::raw('SUM('.DailyDifference::EXPECTED_AMOUNT_SQL.') as expected'),
+                DB::raw('SUM(on_the_house) as on_the_house')
             )
             ->groupBy('sales_date')
             ->orderBy('sales_date')
-            ->get();
+            ->get()
+            ->each(fn ($row) => $row->online_food = $food[\Carbon\Carbon::parse($row->sales_date)->toDateString()]['online'] ?? 0.0);
     }
 
     public function headings(): array
     {
         return [
             'Date', 'Drink Sales (GH₵)', 'Gross Profit (GH₵)', 'Units Sold',
-            'Food Sales (GH₵)', 'Snooker Sales (GH₵)', 'Cash (GH₵)',
-            'Momo (GH₵)', 'Hubtel (GH₵)', 'Difference (GH₵)', 'On The House (GH₵)',
+            'Food Sales (GH₵)', 'Online Food (GH₵)', 'Snooker Sales (GH₵)', 'Cash (GH₵)',
+            'Momo (GH₵)', 'Hubtel (GH₵)', 'Online (GH₵)', 'Difference (GH₵)', 'On The House (GH₵)',
         ];
     }
 
     public function map($row): array
     {
-        $difference = $row->total_collected - ($row->expected - $row->on_the_house) - ($row->snooker_shortfall ?? 0);
+        // Collected (cash, momo, hubtel and online) less the expected amount (drinks and snooker), less promo discounts.
+        $difference = $row->total_collected - ($row->expected - $row->on_the_house);
 
         return [
             $row->sales_date,
@@ -63,10 +70,12 @@ class AnalyticsSummarySheet implements FromCollection, WithHeadings, WithTitle, 
             number_format($row->gross_profit, 2),
             $row->units_sold,
             number_format($row->food_sales, 2),
+            number_format($row->online_food, 2),
             number_format($row->snooker_sales, 2),
             number_format($row->cash, 2),
             number_format($row->momo, 2),
             number_format($row->hubtel, 2),
+            number_format($row->online, 2),
             number_format($difference, 2),
             number_format($row->on_the_house, 2),
         ];

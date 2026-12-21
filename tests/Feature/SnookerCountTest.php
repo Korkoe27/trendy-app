@@ -189,7 +189,7 @@ class SnookerCountTest extends TestCase
             ->set('counted', '8')
             ->call('record')
             ->assertHasNoErrors()
-            ->assertSee('8 coins left')
+            ->assertSee('Akua') // the count is in the history table, counted by the bartender
             ->assertDontSee('Short by 2 coins')
             ->assertDontSee('Expected');
 

@@ -44,18 +44,20 @@ class DebtLedgerTest extends TestCase
         $this->summary('2026-03-03', drinks: 500, cash: 300, momo: 100);
         // Day 2: expected 300, collected 350 -> over-collected by 50, offsets the short days (net debt 80)
         $this->summary('2026-03-04', drinks: 300, cash: 350);
-        // Day 3: expected 200 (food 50, on the house 20 -> 230), collected 200 -> shortfall 30
-        $this->summary('2026-03-05', drinks: 200, food: 50, onTheHouse: 20, hubtel: 200);
+        // Day 3: expected 230 (drinks 200 + snooker 50 - on the house 20), collected 200 -> shortfall 30
+        $this->summary('2026-03-05', drinks: 200, snooker: 50, onTheHouse: 20, hubtel: 200);
         // Another month, must be ignored
         $this->summary('2026-04-01', drinks: 999, cash: 0);
     }
 
-    private function summary(string $date, float $drinks, float $cash = 0, float $momo = 0, float $hubtel = 0, float $food = 0, float $onTheHouse = 0): void
+    private function summary(string $date, float $drinks, float $cash = 0, float $momo = 0, float $hubtel = 0, float $food = 0, float $onTheHouse = 0, float $snooker = 0, float $online = 0): void
     {
         DB::table('daily_sales_summaries')->insert([
             'sales_date' => $date,
             'drinks_total' => $drinks,
             'food_total' => $food,
+            'snooker' => $snooker,
+            'total_online' => $online,
             'on_the_house' => $onTheHouse,
             'total_cash' => $cash,
             'total_momo' => $momo,
@@ -97,7 +99,7 @@ class DebtLedgerTest extends TestCase
         $analyticsLoss = DB::table('daily_sales_summaries')
             ->whereBetween('sales_date', ['2026-03-01', '2026-03-31'])
             ->get()
-            ->sum(fn ($s) => ($s->total_cash + $s->total_momo + $s->total_hubtel) - ($s->drinks_total + $s->food_total - $s->on_the_house));
+            ->sum(fn ($s) => ($s->total_cash + $s->total_momo + $s->total_hubtel + $s->total_online) - ($s->drinks_total + $s->snooker - $s->on_the_house));
 
         $this->assertEqualsWithDelta(-$analyticsLoss, $this->ledger->monthlyDebt($this->month), 0.001);
     }

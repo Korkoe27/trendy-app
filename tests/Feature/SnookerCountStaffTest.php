@@ -130,16 +130,16 @@ class SnookerCountStaffTest extends TestCase
         $this->actingAs($this->counter);
 
         Livewire::test(SnookerCounts::class)
+            ->call('openModal')
             ->assertSee('Coins left in the board')
             ->assertDontSee('Expected')
             ->assertDontSee('GH₵')
             ->assertDontSee('Short')
             ->assertDontSee('Over')
             ->assertDontSee('Tallies')
-            ->assertDontSee('Recent days')
             ->set('counted', '3')
             ->call('record')
-            ->assertSee('3 coins left')
+            ->assertSee('Kwame') // the saved count is in the history table
             ->assertDontSee('Expected')
             ->assertDontSee('GH₵')
             ->assertDontSee('Short')
@@ -187,5 +187,107 @@ class SnookerCountStaffTest extends TestCase
 
         $this->assertSame(0, $count->difference_coins);
         $this->assertFalse($this->bartender->fresh()->onlyCanView('snooker_count'));
+    }
+
+    /** An admin who may count: the only kind of user who sees what the coins stand for in money. */
+    private function admin(): User
+    {
+        $admin = $this->userWith(['snooker_count' => ['view', 'modify']], 'Ama');
+        DB::table('roles')->where('id', $admin->role_id)->update(['name' => 'Admin']);
+
+        return $admin->fresh();
+    }
+
+    public function test_the_count_form_is_in_a_modal_that_closes_after_saving(): void
+    {
+        $this->actingAs($this->counter);
+
+        Livewire::test(SnookerCounts::class)
+            ->assertSet('showModal', false)
+            ->assertDontSee('Coins left in the board')
+            ->assertSeeHtml('data-testid="open-snooker-count"')
+            ->call('openModal')
+            ->assertSet('showModal', true)
+            ->assertSet('date', self::DAY)
+            ->assertSee('Coins left in the board')
+            ->set('counted', '9')
+            ->call('record')
+            ->assertSet('showModal', false)
+            ->assertDontSee('Coins left in the board');
+
+        $this->assertSame(9, SnookerCount::whereDate('business_date', self::DAY)->value('counted_coins'));
+    }
+
+    public function test_the_page_lists_past_counts_with_the_day_the_coins_and_who_counted(): void
+    {
+        app(SnookerCountService::class)->record($this->counter, '2026-10-27', '4');
+        app(SnookerCountService::class)->record($this->bartender, '2026-10-28', '7');
+        $this->actingAs($this->counter);
+
+        Livewire::test(SnookerCounts::class)
+            ->assertSeeInOrder(['Wed 28 Oct 2026', '7', 'Akua', 'Tue 27 Oct 2026', '4', 'Kwame']);
+    }
+
+    public function test_a_past_count_can_be_corrected_from_its_row(): void
+    {
+        app(SnookerCountService::class)->record($this->counter, '2026-10-27', '4');
+        $this->actingAs($this->counter);
+
+        Livewire::test(SnookerCounts::class)
+            ->call('openModal', '2026-10-27')
+            ->assertSet('date', '2026-10-27')
+            ->assertSee('Correct the count')
+            ->set('counted', '6')
+            ->call('record')
+            ->assertHasNoErrors();
+
+        $this->assertSame(6, SnookerCount::whereDate('business_date', '2026-10-27')->value('counted_coins'));
+        $this->assertSame(1, SnookerCount::count());
+    }
+
+    public function test_the_admin_sees_the_expected_amount_the_coins_stand_for(): void
+    {
+        $this->giveCoins(10); // coins were given at GH₵ 10 each
+        app(SnookerCountService::class)->record($this->counter, self::DAY, '7');
+        $this->actingAs($this->admin());
+
+        Livewire::test(SnookerCounts::class)
+            ->assertSeeHtml('data-testid="expected-amount-heading"')
+            ->assertSeeHtml('data-testid="expected-amount"')
+            ->assertSee('70.00'); // 7 coins counted x GH₵ 10
+    }
+
+    public function test_nobody_but_the_admin_can_see_the_expected_amount(): void
+    {
+        $this->giveCoins(10);
+        app(SnookerCountService::class)->record($this->counter, self::DAY, '7');
+
+        foreach ([$this->counter, $this->bartender] as $user) {
+            $this->actingAs($user);
+
+            $page = Livewire::test(SnookerCounts::class);
+
+            $page->assertDontSeeHtml('data-testid="expected-amount-heading"')
+                ->assertDontSeeHtml('data-testid="expected-amount"')
+                ->assertDontSee('Expected')
+                ->assertDontSee('70.00');
+
+            // Not anywhere in what is sent to the browser, snapshot included.
+            $this->assertStringNotContainsString('70.00', $page->html());
+        }
+    }
+
+    public function test_the_expected_amount_is_the_coins_counted_times_the_price_of_a_coin(): void
+    {
+        $counts = app(SnookerCountService::class);
+
+        $this->giveCoins(10); // GH₵ 100 for 10 coins: GH₵ 10 a coin
+        $given = $counts->record($this->counter, self::DAY, '7');
+        $this->assertSame(10.0, $counts->unitPriceFor($given));
+        $this->assertSame(70.0, $counts->countedAmount($given));
+
+        // A day with no coins given uses the game's price today.
+        $none = $counts->record($this->counter, '2026-10-20', '5');
+        $this->assertSame(50.0, $counts->countedAmount($none));
     }
 }
