@@ -91,7 +91,10 @@ class SnookerCounts extends Component
     {
         $this->guard($counts);
 
-        $isAdmin = Auth::user()->isAdmin();
+        $user = Auth::user();
+        $isAdmin = $user && is_callable([$user, 'isAdmin'])
+            ? (bool) call_user_func([$user, 'isAdmin'])
+            : false;
 
         $history = SnookerCount::query()
             ->orderByDesc('business_date')

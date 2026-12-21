@@ -136,11 +136,14 @@ class Dashboard extends Component
     /** Open order tabs that are still unpaid: the "pending debt" waiters and managers chase. */
     public function getUnpaidTabsProperty()
     {
-        if (! Auth::user()?->hasPermission('view', 'order_debts')) {
+        /** @var \App\Models\User|null $user */
+        $user = Auth::user();
+
+        if (! $user?->hasPermission('view', 'order_debts')) {
             return collect();
         }
 
-        return Order::unpaid()->visibleTo(Auth::user())->with('items')->orderBy('created_at')->get();
+        return Order::unpaid()->visibleTo($user)->with('items')->orderBy('created_at')->get();
     }
 
     public function getTotalUnpaidTabsAmountProperty()
