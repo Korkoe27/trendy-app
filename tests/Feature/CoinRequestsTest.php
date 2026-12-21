@@ -739,15 +739,24 @@ class CoinRequestsTest extends TestCase
 
         $this->actingAs($this->adminWithInventory());
         $page = Livewire::test(Inventory::class);
-        $this->assertSame('Board count GH₵ 80.00', $this->shown($page, 'snooker-list-board'));
+        // Inputted (the coin requests), expected (the board count) and the difference, in red.
+        $this->assertSame('GH₵ 120.00', $this->shown($page, 'snooker-list-inputted'));
+        $this->assertSame('Expected GH₵ 80.00', $this->shown($page, 'snooker-list-board'));
+        $this->assertSame('Difference GH₵ 40.00', $this->shown($page, 'snooker-list-difference'));
+        $this->assertStringContainsString('text-red-600" data-testid="snooker-list-difference"', $page->html());
         $page->call('openDetailsModal', $id);
-        $this->assertSame('Board count GH₵ 80.00 (8 coins)', $this->shown($page, 'snooker-details-board'));
+        $this->assertSame('Inputted GH₵ 120.00', $this->shown($page, 'snooker-details-inputted'));
+        $this->assertSame('Expected GH₵ 80.00 (8 coins)', $this->shown($page, 'snooker-details-board'));
+        $this->assertSame('Difference GH₵ 40.00', $this->shown($page, 'snooker-details-difference'));
+        $this->assertStringContainsString('text-red-600" data-testid="snooker-details-difference"', $page->html());
 
         // The manager has the stock count but is not an admin: nothing of the count's money is on the page.
         $this->actingAs($this->manager);
         $page = Livewire::test(Inventory::class)->call('openDetailsModal', $id);
         $page->assertDontSeeHtml('data-testid="snooker-list-board"')
-            ->assertDontSeeHtml('data-testid="snooker-details-board"');
+            ->assertDontSeeHtml('data-testid="snooker-details-board"')
+            ->assertDontSeeHtml('data-testid="snooker-list-difference"')
+            ->assertDontSeeHtml('data-testid="snooker-details-difference"');
         $this->assertStringNotContainsString('80.00', $page->html());
     }
 

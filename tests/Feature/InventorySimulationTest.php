@@ -94,7 +94,7 @@ class InventorySimulationTest extends TestCase
             );
 
             // Expected minus collected is a small unexplained gap (-15..+25), zero on most days.
-            $expected = $summary->drinks_total + $summary->snooker - $summary->on_the_house;
+            $expected = $summary->drinks_total + $summary->snooker + $summary->food_total - $summary->on_the_house;
             $gap = $expected - $summary->total_money;
             $this->assertGreaterThanOrEqual(-15.01, $gap);
             $this->assertLessThanOrEqual(25.01, $gap);

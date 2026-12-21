@@ -45,9 +45,22 @@ class SnookerCounts extends Component
         abort_unless(Auth::user() && $counts->canCount(Auth::user()), 403);
     }
 
-    /** Open the count form, on the current business day or on a past day to correct its count. */
+    /** Only an admin may change the values of a count that is already saved. */
+    private function isAdmin(): bool
+    {
+        /** @var \App\Models\User|null $user */
+        $user = Auth::user();
+
+        return (bool) $user?->isAdmin();
+    }
+
+    /** Open the count form, on the current business day or (admin only) on a past day to correct its count. */
     public function openModal(?string $date = null): void
     {
+        if ($date !== null && ! $this->isAdmin()) {
+            abort(403);
+        }
+
         $this->date = $date ?: $this->businessDay;
         $this->counted = '';
         $this->note = '';
@@ -72,6 +85,13 @@ class SnookerCounts extends Component
     {
         $this->guard($counts);
 
+        // A day that already has a count is final for everyone but the admin.
+        if (! $this->isAdmin() && $counts->counted($this->date)) {
+            $this->addError('counted', 'This day has already been counted. Only an admin can change the count.');
+
+            return;
+        }
+
         try {
             $counts->record(Auth::user(), $this->date, $this->counted, $this->note);
         } catch (\DomainException $e) {
@@ -91,10 +111,7 @@ class SnookerCounts extends Component
     {
         $this->guard($counts);
 
-        $user = Auth::user();
-        $isAdmin = $user && is_callable([$user, 'isAdmin'])
-            ? (bool) call_user_func([$user, 'isAdmin'])
-            : false;
+        $isAdmin = $this->isAdmin();
 
         $history = SnookerCount::query()
             ->orderByDesc('business_date')

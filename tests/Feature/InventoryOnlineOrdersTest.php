@@ -171,7 +171,7 @@ class InventoryOnlineOrdersTest extends TestCase
         Livewire::test(Inventory::class)
             ->call('openDetailsModal', $id)
             ->assertSeeInOrder(['Sum Total', 'Collected', '420.00'])   // 300 counted + 120 online
-            ->assertSeeInOrder(['Expected Amount', '350.00'])           // 300 of drinks + 50 of snooker
+            ->assertSeeInOrder(['Expected Amount', '1,349.00'])         // 300 of drinks + 50 of snooker + 999 of food
             ->assertSeeHtml('data-testid="details-online"');
     }
 }

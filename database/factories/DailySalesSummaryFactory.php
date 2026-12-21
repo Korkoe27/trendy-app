@@ -59,8 +59,8 @@ class DailySalesSummaryFactory extends Factory
 
             $snooker = (float) ($extras['snooker'] ?? 0);
 
-            // Expected amount = drink sales + snooker sales, less promo discounts; food is not part of it.
-            $expected = $drinksTotal + $snooker - $onTheHouse;
+            // Expected amount = drink sales + snooker sales + food sales, less promo discounts.
+            $expected = $drinksTotal + $snooker + $food - $onTheHouse;
             $collected = max(0, round($expected - (float) ($extras['shortfall'] ?? 0) + (float) ($extras['overage'] ?? 0), 2));
 
             $momo = round($collected * (float) ($extras['momo_share'] ?? 0.35), 2);

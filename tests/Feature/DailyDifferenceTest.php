@@ -45,19 +45,22 @@ class DailyDifferenceTest extends TestCase
         ]);
     }
 
-    public function test_the_expected_amount_is_drink_sales_plus_snooker_sales(): void
+    public function test_the_expected_amount_is_drink_sales_plus_snooker_sales_plus_food_sales(): void
     {
         $row = ['drinks_total' => 500, 'snooker' => 120, 'food_total' => 300, 'on_the_house' => 0];
 
-        $this->assertSame(620.0, DailyDifference::expectedAmount($row));
+        $this->assertSame(920.0, DailyDifference::expectedAmount($row));
     }
 
-    public function test_food_is_not_part_of_the_expected_amount(): void
+    public function test_food_sales_are_part_of_the_expected_amount_and_promo_discounts_come_off(): void
     {
-        $withFood = ['drinks_total' => 500, 'snooker' => 0, 'food_total' => 900];
-        $withoutFood = ['drinks_total' => 500, 'snooker' => 0, 'food_total' => 0];
+        $noFood = ['drinks_total' => 500, 'snooker' => 0, 'food_total' => 0, 'on_the_house' => 0];
+        $withFood = ['food_total' => 300] + $noFood;
+        $withPromo = ['on_the_house' => 50] + $withFood;
 
-        $this->assertSame(DailyDifference::expected($withoutFood), DailyDifference::expected($withFood));
+        $this->assertSame(500.0, DailyDifference::expected($noFood));
+        $this->assertSame(800.0, DailyDifference::expected($withFood));
+        $this->assertSame(750.0, DailyDifference::expected($withPromo), 'on the house is taken off the expected amount');
     }
 
     public function test_online_sales_are_part_of_the_collected_money(): void
@@ -93,8 +96,8 @@ class DailyDifferenceTest extends TestCase
 
     public function test_analytics_the_ledger_and_the_difference_helper_agree(): void
     {
-        // Short by 70: 500 + 120 expected, 450 counted + 100 online collected, 0 on the house.
-        $this->day('2026-03-03', ['drinks_total' => 500, 'snooker' => 120, 'food_total' => 250, 'total_cash' => 350, 'total_momo' => 100, 'total_online' => 100]);
+        // Short by 70: 500 drinks + 120 snooker + 250 food expected, 650 counted + 150 online collected, 0 on the house.
+        $this->day('2026-03-03', ['drinks_total' => 500, 'snooker' => 120, 'food_total' => 250, 'total_cash' => 450, 'total_momo' => 200, 'total_online' => 150]);
         // Over by 40, with 20 on the house.
         $this->day('2026-03-04', ['drinks_total' => 300, 'snooker' => 0, 'on_the_house' => 20, 'total_cash' => 220, 'total_online' => 100]);
 
@@ -115,13 +118,13 @@ class DailyDifferenceTest extends TestCase
 
     public function test_the_excel_summary_uses_the_same_rule_and_shows_the_online_money(): void
     {
-        $this->day('2026-03-03', ['drinks_total' => 500, 'snooker' => 120, 'food_total' => 250, 'total_cash' => 350, 'total_momo' => 100, 'total_online' => 100]);
+        $this->day('2026-03-03', ['drinks_total' => 500, 'snooker' => 120, 'food_total' => 250, 'total_cash' => 450, 'total_momo' => 200, 'total_online' => 150]);
 
         $sheet = new AnalyticsSummarySheet('2026-03-01', '2026-03-31');
         $row = $sheet->map($sheet->collection()->first());
 
         $this->assertContains('Online (GH₵)', $sheet->headings());
-        $this->assertSame('100.00', $row[array_search('Online (GH₵)', $sheet->headings(), true)]);
+        $this->assertSame('150.00', $row[array_search('Online (GH₵)', $sheet->headings(), true)]);
         $this->assertSame('-70.00', $row[array_search('Difference (GH₵)', $sheet->headings(), true)]);
     }
 

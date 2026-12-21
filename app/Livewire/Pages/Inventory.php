@@ -14,6 +14,7 @@ use App\Services\FoodSalesService;
 use App\Services\OnlineSalesService;
 use App\Services\PriceService;
 use App\Services\SnookerCountService;
+use App\Support\TradingDay;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -103,20 +104,14 @@ class Inventory extends Component
         }
     }
 
-    private const CLOSED_DAYS = [1]; // Carbon 'N': 1 = Monday (pub closed)
-
     /**
      * The business day the count is for by default: the day that is open now (it rolls over at
-     * pricing.day_ends_at), so a bill taken today is on today's on-the-house figure. The date can be changed.
+     * pricing.day_ends_at), so a bill taken today is on today's on-the-house figure. While the pub is closed
+     * (Monday) that is the last open day, whose stock count is taken then. The date can be changed.
      */
     private function defaultRecordDate(): string
     {
-        $date = app(PriceService::class)->businessDate()->copy();
-        while (in_array((int) $date->format('N'), self::CLOSED_DAYS, true)) {
-            $date = $date->subDay();
-        }
-
-        return $date->format('Y-m-d');
+        return TradingDay::previousOpen(app(PriceService::class)->businessDate())->format('Y-m-d');
     }
 
     protected $rules = [

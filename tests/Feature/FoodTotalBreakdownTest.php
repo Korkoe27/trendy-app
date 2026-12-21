@@ -135,10 +135,10 @@ class FoodTotalBreakdownTest extends TestCase
     {
         $this->inPersonFood(2);
         $this->countDay();   // 13 Dec counted: 150
-        Carbon::setTestNow('2026-12-14 20:00:00');
-        $this->onlineFood(2); // 14 Dec: not counted yet, 150 of online food
+        Carbon::setTestNow('2026-12-15 20:00:00');
+        $this->onlineFood(2); // Tue 15 Dec: not counted yet, 150 of online food
 
-        $food = app(SalesChannelStatistics::class)->food('2026-12-13', '2026-12-14');
+        $food = app(SalesChannelStatistics::class)->food('2026-12-13', '2026-12-15');
 
         $this->assertSame(150.0, $food['in_person']);
         $this->assertSame(150.0, $food['online']);

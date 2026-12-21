@@ -6,6 +6,7 @@ use App\Models\FoodOrder;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\User;
+use App\Support\TradingDay;
 
 /**
  * The food part of every order is saved as a food order the moment food is ordered, so the kitchen
@@ -83,7 +84,7 @@ class FoodOrderService
     {
         $food = FoodOrder::create([
             'order_id' => $order->id,
-            'business_date' => app(PriceService::class)->businessDate()->toDateString(),
+            'business_date' => TradingDay::forInstant()->toDateString(),
             'customer_name' => $order->customer_name,
             'taken_by' => $order->taken_by,
             'taken_by_name' => $order->taken_by_name,

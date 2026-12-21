@@ -6,6 +6,7 @@ use App\Models\DailySalesSummary;
 use App\Models\FoodOrder;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Support\TradingDay;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Database\Eloquent\Builder;
@@ -218,7 +219,8 @@ class SalesChannelStatistics
             ->where('channel', Order::CHANNEL_ONLINE)
             ->where('payment_status', Order::PAYMENT_PAID)
             ->where('status', '!=', Order::STATUS_CANCELLED)
-            ->whereBetween('paid_at', [Carbon::parse($startDate)->startOfDay(), Carbon::parse($endDate)->endOfDay()])
+            ->where('paid_at', '>=', $this->orders->window($startDate, $endDate)[0])
+            ->where('paid_at', '<', $this->orders->window($startDate, $endDate)[1])
             ->get(['id', 'total', 'paid_at', 'fulfilment', 'customer_phone']);
     }
 
@@ -292,7 +294,8 @@ class SalesChannelStatistics
         // Checkouts started in the period (by when they were placed), and how many of them were paid.
         $funnel = Order::query()
             ->where('channel', Order::CHANNEL_ONLINE)
-            ->whereBetween('created_at', [Carbon::parse($startDate)->startOfDay(), Carbon::parse($endDate)->endOfDay()])
+            ->where('created_at', '>=', $this->orders->window($startDate, $endDate)[0])
+            ->where('created_at', '<', $this->orders->window($startDate, $endDate)[1])
             ->selectRaw(
                 'COUNT(*) as started,
                  SUM(CASE WHEN payment_status = ? THEN 1 ELSE 0 END) as paid,
@@ -308,7 +311,8 @@ class SalesChannelStatistics
             ->where('orders.channel', Order::CHANNEL_ONLINE)
             ->where('orders.payment_status', Order::PAYMENT_PAID)
             ->where('orders.status', '!=', Order::STATUS_CANCELLED)
-            ->whereBetween('orders.paid_at', [Carbon::parse($startDate)->startOfDay(), Carbon::parse($endDate)->endOfDay()])
+            ->where('orders.paid_at', '>=', $this->orders->window($startDate, $endDate)[0])
+            ->where('orders.paid_at', '<', $this->orders->window($startDate, $endDate)[1])
             ->groupBy('order_items.product_name', 'order_items.station')
             ->selectRaw('order_items.product_name as name, order_items.station, SUM(order_items.quantity) as quantity, SUM(order_items.line_total) as revenue')
             ->orderByDesc('revenue')
@@ -347,7 +351,7 @@ class SalesChannelStatistics
     private function onlineByDay(Collection $paid): Collection
     {
         return $paid
-            ->groupBy(fn (Order $order) => $order->paid_at->toDateString())
+            ->groupBy(fn (Order $order) => TradingDay::forInstant($order->paid_at)->toDateString())
             ->map(fn (Collection $group, string $date) => [
                 'date' => $date,
                 'orders' => $group->count(),

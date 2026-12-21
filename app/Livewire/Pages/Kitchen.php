@@ -9,6 +9,7 @@ use App\Models\ShoppingList;
 use App\Services\KitchenService;
 use App\Services\OrderService;
 use App\Services\PriceService;
+use App\Support\TradingDay;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 
@@ -375,7 +376,8 @@ class Kitchen extends Component
 
     public function render()
     {
-        $date = app(PriceService::class)->businessDate()->toDateString();
+        // The record food is booked to: on a closed day (Monday) online food waits under the next open day.
+        $date = TradingDay::forInstant()->toDateString();
 
         $food = FoodOrder::with('items')->whereDate('business_date', $date);
 

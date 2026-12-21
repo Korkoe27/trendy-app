@@ -28,4 +28,20 @@ return [
 
     'opens_at' => env('PRICING_OPENS_AT', '15:00'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Closed days
+    |--------------------------------------------------------------------------
+    |
+    | Weekdays the pub does not work (ISO numbers: 1 = Monday ... 7 = Sunday; comma separated in the
+    | environment). Online orders still arrive on those days: their money and food roll forward into the
+    | next open day's record, so Monday 03:00 to Tuesday 03:00 is counted with Tuesday.
+    |
+    */
+
+    'closed_days' => array_values(array_filter(
+        array_map('intval', explode(',', (string) env('PRICING_CLOSED_DAYS', '1'))),
+        fn (int $day) => $day >= 1 && $day <= 7,
+    )),
+
 ];

@@ -137,13 +137,16 @@
                                         </div>
                                     </td>
                                     <td class="px-6 py-4 whitespace-nowrap">
-                                        <div class="text-sm font-medium text-blue-600">
+                                        <div class="text-sm font-medium text-blue-600" data-testid="snooker-list-inputted">
                                             GH₵ {{ number_format($record->snooker, 2) }}
                                         </div>
                                         @if (auth()->user()?->isAdmin())
-                                            <div class="text-xs text-gray-500" data-testid="snooker-list-board">
-                                                {{ $record->board_amount === null ? 'Board not counted' : 'Board count GH₵ '.number_format($record->board_amount, 2) }}
-                                            </div>
+                                            @if ($record->board_amount === null)
+                                                <div class="text-xs text-gray-500" data-testid="snooker-list-board">Board not counted</div>
+                                            @else
+                                                <div class="text-xs text-gray-600" data-testid="snooker-list-board">Expected GH₵ {{ number_format($record->board_amount, 2) }}</div>
+                                                <div class="text-xs font-semibold text-red-600" data-testid="snooker-list-difference">Difference GH₵ {{ number_format((float) $record->snooker - $record->board_amount, 2) }}</div>
+                                            @endif
                                         @endif
                                     </td>
 
@@ -709,7 +712,8 @@
                     $drinkSales = number_format($selectedRecord['drinks_total'] ?? 0, 2);
                     $profit = number_format($selectedRecord['total_profit'] ?? 0, 2);
 
-                    // Expected amount = drink sales + snooker sales. On the house (promo discounts) is taken off it.
+                    // Expected amount = drink sales + snooker sales + food sales (online and in-person).
+                    // On the house (promo discounts) is taken off it.
                     $expectedVal = number_format(\App\Support\DailyDifference::expectedAmount($selectedRecord), 2);
                     $difference = \App\Support\DailyDifference::difference($selectedRecord);
                     $diffFormatted = number_format($difference, 2);
@@ -789,9 +793,9 @@
                             </div>
                         </div>
                         <div class="mt-4 flex items-center w-full gap-3 text-xs text-pink-700">
-                            <span class="rounded-full bg-pink-100 px-2 py-0.5 text-pink-600">Drink sales and snooker sales</span>
+                            <span class="rounded-full bg-pink-100 px-2 py-0.5 text-pink-600">Drink, snooker and food sales</span>
                         </div>
-                        <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 w-full gap-3">
+                        <div class="mt-4 grid grid-cols-1 sm:grid-cols-3 w-full gap-3">
                             <div class="rounded-lg bg-white border border-rose-100 p-4">
                                 <p class="text-xs text-gray-500">Drinks</p>
                                 <p class="mt-1 text-lg font-semibold text-rose-700">
@@ -801,6 +805,11 @@
                                 <p class="text-xs text-gray-500">Snooker</p>
                                 <p class="mt-1 text-lg font-semibold text-rose-700">
                                     {{ number_format($selectedRecord['snooker'] ?? 0, 2) }}</p>
+                            </div>
+                            <div class="rounded-lg bg-white border border-rose-100 p-4">
+                                <p class="text-xs text-gray-500">Food</p>
+                                <p class="mt-1 text-lg font-semibold text-rose-700">
+                                    {{ number_format($selectedRecord['food_total'] ?? 0, 2) }}</p>
                             </div>
                         </div>
                     </div>
@@ -830,13 +839,13 @@
                                 <p class="mt-2 text-2xl font-bold text-slate-900">GH₵ {{ $snooker }}</p>
                                 @if (auth()->user()?->isAdmin())
                                     @php $board = $selectedRecord['snooker_board'] ?? ['counted' => false]; @endphp
-                                    <p class="mt-1 text-xs text-slate-600" data-testid="snooker-details-board">
-                                        @if ($board['counted'])
-                                            Board count GH₵ {{ number_format($board['amount'], 2) }} ({{ $board['coins'] }} {{ $board['coins'] === 1 ? 'coin' : 'coins' }})
-                                        @else
-                                            Board not counted yet
-                                        @endif
-                                    </p>
+                                    @if ($board['counted'])
+                                        <p class="mt-1 text-xs text-slate-600" data-testid="snooker-details-inputted">Inputted GH₵ {{ number_format((float) ($selectedRecord['snooker'] ?? 0), 2) }}</p>
+                                        <p class="text-xs text-slate-600" data-testid="snooker-details-board">Expected GH₵ {{ number_format($board['amount'], 2) }} ({{ $board['coins'] }} {{ $board['coins'] === 1 ? 'coin' : 'coins' }})</p>
+                                        <p class="text-xs font-semibold text-red-600" data-testid="snooker-details-difference">Difference GH₵ {{ number_format((float) ($selectedRecord['snooker'] ?? 0) - $board['amount'], 2) }}</p>
+                                    @else
+                                        <p class="mt-1 text-xs text-slate-600" data-testid="snooker-details-board">Board not counted yet</p>
+                                    @endif
                                 @endif
                             </div>
                             <div class="shrink-0 rounded-lg bg-slate-100 p-2">

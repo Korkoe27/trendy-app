@@ -10,6 +10,7 @@ use App\Models\OrderPayment;
 use App\Models\Product;
 use App\Models\User;
 use App\Support\Phone;
+use App\Support\TradingDay;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -781,7 +782,7 @@ class OrderService
             $payment->update(['status' => OrderPayment::STATUS_PAID, 'paid_at' => $now]);
 
             app(FoodOrderService::class)->sync($order);
-            app(FoodSalesService::class)->refreshSavedDay(app(PriceService::class)->businessDate());
+            app(FoodSalesService::class)->refreshSavedDay(TradingDay::forInstant());
 
             $confirmed = true;
 

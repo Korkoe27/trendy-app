@@ -228,21 +228,61 @@ class SnookerCountStaffTest extends TestCase
             ->assertSeeInOrder(['Wed 28 Oct 2026', '7', 'Akua', 'Tue 27 Oct 2026', '4', 'Kwame']);
     }
 
-    public function test_a_past_count_can_be_corrected_from_its_row(): void
+    public function test_an_admin_can_edit_a_saved_count_from_its_row(): void
     {
         app(SnookerCountService::class)->record($this->counter, '2026-10-27', '4');
-        $this->actingAs($this->counter);
+        $this->actingAs($this->admin());
 
         Livewire::test(SnookerCounts::class)
+            ->assertSeeHtml('data-testid="correct-count"')
             ->call('openModal', '2026-10-27')
             ->assertSet('date', '2026-10-27')
-            ->assertSee('Correct the count')
+            ->assertSee('Update the count')
             ->set('counted', '6')
             ->call('record')
             ->assertHasNoErrors();
 
         $this->assertSame(6, SnookerCount::whereDate('business_date', '2026-10-27')->value('counted_coins'));
         $this->assertSame(1, SnookerCount::count());
+    }
+
+    public function test_only_an_admin_can_edit_the_values_of_a_saved_count(): void
+    {
+        app(SnookerCountService::class)->record($this->counter, '2026-10-27', '4');
+
+        foreach ([$this->counter, $this->bartender] as $user) {
+            $this->actingAs($user);
+
+            // No edit button, and the edit action itself is refused.
+            Livewire::test(SnookerCounts::class)
+                ->assertDontSeeHtml('data-testid="correct-count"')
+                ->call('openModal', '2026-10-27')
+                ->assertForbidden();
+
+            // Choosing a counted day in the form does not get round it either.
+            Livewire::test(SnookerCounts::class)
+                ->call('openModal')
+                ->set('date', '2026-10-27')
+                ->set('counted', '99')
+                ->call('record')
+                ->assertHasErrors('counted');
+        }
+
+        $this->assertSame(4, SnookerCount::whereDate('business_date', '2026-10-27')->value('counted_coins'));
+    }
+
+    public function test_a_counter_can_still_count_a_day_that_has_no_count(): void
+    {
+        $this->actingAs($this->counter);
+
+        Livewire::test(SnookerCounts::class)
+            ->call('openModal')
+            ->set('date', '2026-10-26')
+            ->set('counted', '5')
+            ->call('record')
+            ->assertHasNoErrors();
+
+        $this->assertSame(5, SnookerCount::whereDate('business_date', '2026-10-26')->value('counted_coins'));
     }
 
     public function test_the_admin_sees_the_expected_amount_the_coins_stand_for(): void

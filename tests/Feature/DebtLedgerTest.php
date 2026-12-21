@@ -99,7 +99,7 @@ class DebtLedgerTest extends TestCase
         $analyticsLoss = DB::table('daily_sales_summaries')
             ->whereBetween('sales_date', ['2026-03-01', '2026-03-31'])
             ->get()
-            ->sum(fn ($s) => ($s->total_cash + $s->total_momo + $s->total_hubtel + $s->total_online) - ($s->drinks_total + $s->snooker - $s->on_the_house));
+            ->sum(fn ($s) => ($s->total_cash + $s->total_momo + $s->total_hubtel + $s->total_online) - ($s->drinks_total + $s->snooker + $s->food_total - $s->on_the_house));
 
         $this->assertEqualsWithDelta(-$analyticsLoss, $this->ledger->monthlyDebt($this->month), 0.001);
     }

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Order;
 use App\Support\Phone;
+use App\Support\TradingDay;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -17,15 +18,15 @@ use Illuminate\Support\Facades\DB;
  */
 class OrderStatistics
 {
-    /** @return array{0: Carbon, 1: Carbon} [from (inclusive), to (exclusive)] */
+    /**
+     * The moments the records from $startDate to $endDate cover: each day runs to pricing.day_ends_at the next
+     * morning, and a closed day (Monday) rolls into the next open day. See TradingDay.
+     *
+     * @return array{0: Carbon, 1: Carbon} [from (inclusive), to (exclusive)]
+     */
     public function window(string $startDate, string $endDate): array
     {
-        [$hour, $minute] = array_map('intval', explode(':', (string) config('pricing.day_ends_at', '03:00')) + [0, 0]);
-
-        return [
-            Carbon::parse($startDate)->startOfDay()->setTime($hour, $minute),
-            Carbon::parse($endDate)->startOfDay()->addDay()->setTime($hour, $minute),
-        ];
+        return TradingDay::window($startDate, $endDate);
     }
 
     private function orders(Carbon $from, Carbon $to)

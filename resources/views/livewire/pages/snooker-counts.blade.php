@@ -27,7 +27,9 @@
                         @endif
                         <th class="py-2 pr-4 font-semibold">Counted by</th>
                         <th class="py-2 pr-4 font-semibold">Note</th>
-                        <th class="py-2 font-semibold"></th>
+                        @if ($isAdmin)
+                            <th class="py-2 font-semibold"></th>
+                        @endif
                     </tr>
                 </thead>
                 <tbody class="capitalize">
@@ -43,12 +45,14 @@
                                 <span class="block text-xs text-gray-500">{{ $row['at']?->format('j M, H:i') }}</span>
                             </td>
                             <td class="py-2 pr-4 text-gray-600">{{ $row['note'] ?: '—' }}</td>
-                            <td class="py-2 text-right">
-                                <button type="button" wire:click="openModal('{{ $row['date'] }}')" class="text-sm text-blue-700 hover:underline">Correct</button>
-                            </td>
+                            @if ($isAdmin)
+                                <td class="py-2 text-right">
+                                    <button type="button" wire:click="openModal('{{ $row['date'] }}')" class="text-sm text-blue-700 hover:underline" data-testid="correct-count">Edit</button>
+                                </td>
+                            @endif
                         </tr>
                     @empty
-                        <tr><td colspan="{{ $isAdmin ? 6 : 5 }}" class="py-6 text-center text-gray-500">No counts have been done yet.</td></tr>
+                        <tr><td colspan="{{ $isAdmin ? 6 : 4 }}" class="py-6 text-center text-gray-500">No counts have been done yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -95,7 +99,7 @@
                             class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
                     </div>
                     <button type="submit" class="bg-black text-white px-5 py-3 rounded-lg font-medium">
-                        {{ $saved ? 'Correct the count' : 'Save the count' }}
+                        {{ $saved ? 'Update the count' : 'Save the count' }}
                     </button>
                 </form>
             </div>
