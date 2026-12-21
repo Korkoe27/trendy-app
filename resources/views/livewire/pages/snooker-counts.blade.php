@@ -30,7 +30,7 @@
                         <th class="py-2 font-semibold"></th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody class="capitalize">
                     @forelse ($history as $row)
                         <tr class="border-b" wire:key="count-{{ $row['date'] }}">
                             <td class="py-2 pr-4 whitespace-nowrap">{{ \Carbon\Carbon::parse($row['date'])->format('D j M Y') }}</td>
